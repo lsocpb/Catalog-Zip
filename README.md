@@ -85,6 +85,8 @@ Manifest columns are `product_id, handle, title, sku, association_type, source_r
 
 ZIP image payloads are copied asynchronously from working files. A bounded 64 KiB buffer handles synchronous ZIP metadata writes in the .NET 10 library. The archive is written to `.catalogzip-<random>.tmp` beside the target, closed and then renamed into place. Existing output is refused by default, including a file created during export. `--overwrite` explicitly permits replacement after successful packaging. Failure/cancellation preserves an earlier file and removes the unfinished result. Input and output must differ. Press Ctrl+C for cooperative cancellation; abrupt process termination cannot guarantee cleanup (restart recovery is outside M3).
 
+Existing path components are resolved to detect aliases conservatively, with case-insensitive comparison; on Windows the input is also held open without delete sharing until publication. Avoid changing paths, links or mount points while an export runs: path checks and publication do not provide complete protection against concurrent filesystem changes. Unix filesystem behavior has not been verified in this environment.
+
 | Limit | Export default |
 |---|---:|
 | CSV input | 5 MiB |
@@ -93,7 +95,7 @@ ZIP image payloads are copied asynchronously from working files. A bounded 64 Ki
 | Unique selected URL strings, including blocked sources | 500 |
 | Planned product/image archive entries, including blocked indices | 1,000 |
 | Response body per attempt | 20 MiB |
-| Actual response bytes across the job, including errors/retries | 250 MiB |
+| Response body bytes read by the application across the job, including failed attempts/retries | 250 MiB |
 | Uncompressed archived image bytes, counting product copies | 500 MiB |
 | Uncompressed reports combined (additional local expansion guard) | 20 MiB |
 | Whole export duration, including parsing/retries/packaging | 10 minutes |
@@ -115,7 +117,7 @@ The separate report limit is an additional local resource guard: repeating long 
 | `130` | Cancelled; no new ZIP published. |
 | `2` | CLI argument syntax error, before starting export. |
 
-The JSON summary distinguishes `source_count`, `processed_source_count`, `successful_source_count`, `failed_source_count`, `archive_image_count`, `manifest_association_count` and `manifest_record_count` (associations plus `no_image` rows). On a fatal interruption, processed counts include only sources with terminal results; in-flight/unstarted sources are not labelled failed. `received_bytes` includes unsuccessful traffic. `is_partial_import` reveals skipped input records. `source_error_counts`, a job `error_code` and `cleanup_errors` remain available even without ZIP. No successes means `NO_IMAGES_DOWNLOADED`; no permitted selected sources means `NO_EXPORTABLE_IMAGES`. Other added codes are `OUTPUT_EXISTS`, `INVALID_ARCHIVE_PATH` and `CLEANUP_FAILED`; download/report codes follow SPEC F06. No full URLs, titles, SKUs or raw exception messages appear in export summaries.
+The JSON summary distinguishes `source_count`, `processed_source_count`, `successful_source_count`, `failed_source_count`, `archive_image_count`, `manifest_association_count` and `manifest_record_count` (associations plus `no_image` rows). On a fatal interruption, processed counts include only sources with terminal results; in-flight/unstarted sources are not labelled failed. `received_bytes` counts bytes read from response bodies, including unsuccessful attempts; responses rejected by headers are disposed without reading their bodies. Transport-level buffering and protocol overhead are not counted. `is_partial_import` reveals skipped input records. `source_error_counts`, a job `error_code` and `cleanup_errors` remain available even without ZIP. No successes means `NO_IMAGES_DOWNLOADED`; no permitted selected sources means `NO_EXPORTABLE_IMAGES`. Other added codes are `OUTPUT_EXISTS`, `INVALID_ARCHIVE_PATH` and `CLEANUP_FAILED`; download/report codes follow SPEC F06. No full URLs, titles, SKUs or raw exception messages appear in export summaries.
 
 ## Fixtures and privacy
 

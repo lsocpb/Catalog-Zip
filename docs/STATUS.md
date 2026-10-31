@@ -2,7 +2,7 @@
 
 ## Current milestone/task
 
-**M2 and M3 completed and verified locally on 2026-10-31. Stop after M3.** Baseline HEAD was `8c0a7b412914c8b334cd92c55723de8ca394f501`; the tracked/untracked working tree was initially clean. No commits, push, deployment, extra agents, skills or services were created.
+**M2–M3 review fixes implemented and verified locally; stop before M4.** See `docs/reviews/M2-M3-fixes.md` for evidence, platform limitations and remaining race constraints. No commit or push was made. Ready for independent re-review of the fixes.
 
 M0–M1 review was read and permits M2. No separate resolution record was found among the available repository files. The original ignored review was preserved. For M3, R001 is handled by filtering archive diagnostics to selected products plus global import warnings; accepted inspect/plan diagnostic scope remains as documented. R002 is handled by optional source URL metadata and an explicit URL-free inspect projection.
 
@@ -12,7 +12,7 @@ M0–M1 review was read and permits M2. No separate resolution record was found 
 - M2: existing HTTPS/443/exact CDN URL policy rechecked before HTTP; DNS resolved inside ConnectCallback, entire answer vetted, socket connected directly to a vetted IP. Original hostname/SNI and standard certificate validation retained. Proxy, cookies, redirects, automatic decompression and credentials disabled; HTTP/1.1 fixed to this TCP connection boundary.
 - Conservative special-purpose IPv4/IPv6 classification, including mapped IPv4, scoped addresses, CGNAT, metadata, NAT64, Teredo, 6to4, documentation/benchmarking/private/multicast ranges. Rebinding/mixed DNS answers cannot introduce an unvalidated connection.
 - Streaming unchanged JPEG/PNG/WebP bytes to private temporary files; matching media type/signature, content-derived extensions, byte lengths and SHA-256. Invalid, empty, short or mismatched contents fail. Signature checks are not full decoding or malware scanning.
-- Shared export deadline and concurrency-safe actual response-byte budget, including error bodies and previous attempts. At most two complete downloads in flight and three attempts; bounded backoff/Retry-After. No retry for terminal HTTP errors such as 404, redirects, unsafe destinations, invalid contents or size limits, including when a terminal response body itself fails.
+- Shared export deadline and concurrency-safe application response-body read budget, including failed attempts. Header-rejected bodies are not read; transport buffering is not counted. At most two complete downloads in flight and three attempts; bounded backoff/Retry-After. No retry for terminal HTTP errors such as 404, redirects, unsafe destinations, invalid contents or size limits.
 - M3: `export --input <csv> --output <zip> [--product-id <id> ...] [--overwrite]`. Async bounded CSV read, known limits before network, deduplicated download, ZIP images plus manifest/errors/README. Exact gallery and per-record variant associations, stable index gaps, no_image records, spreadsheet-safe quoted CSV, selected/global diagnostic scope and disambiguated source URLs.
 - Actual archive byte budget counts each successful product/source copy, not manifest rows. Additional documented 20 MiB uncompressed report budget prevents title/association amplification without reducing SPEC's 500 MiB image budget. All defaults and exit codes are in README.
 - Streamed ZIP in a unique sibling temporary file, publication after complete closure, explicit overwrite, race protection, old-file preservation and cleanup after failures/cancellation. Bounded 64 KiB metadata adapter avoids synchronous disk writes from .NET 10 ZIP entry disposal and propagates cancellation through finalization.
@@ -20,6 +20,8 @@ M0–M1 review was read and permits M2. No separate resolution record was found 
 - Architectural rationale: `docs/decisions/0001-safe-local-export.md`. SPEC, milestone order, AGENTS and original review were not rewritten. No dependency versions changed; test lockfile gained the existing CLI project reference.
 
 ## Verification commands/results
+
+Review-fix final run: locked restore and build PASS (0 warnings/errors); `dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m2-m3-fixes-test-results` PASS (225 passed, 0 skipped); format verification and diff check PASS. No new live smoke or Unix test was run.
 
 Baseline executed: locked restore, build, tests and formatting all PASS; **73 tests**.
 
@@ -64,10 +66,10 @@ Live ran outside the sandbox because of the observed Schannel restriction, retai
 
 ## Known gaps/blockers
 
-No known M2–M3 blocker after self-review and executed checks. Independent security/correctness review remains appropriate, particularly IP exclusions/connection coupling, the bounded ZIP metadata adapter, atomic publication, report escaping/budgets and cleanup/error precedence. Only Windows/.NET 10.0.5 was executed; Unix permissions/rename behavior were not tested here. No load/soak testing or full-size physical disk exhaustion test; small configurable bounds and controlled write failures cover acceptance offline. Cleanup failure reporting is tested with controlled faults; abrupt process termination can leave artifacts.
+Path preflight and publication are not atomic against concurrent filesystem changes. Windows symlink creation was denied by local privileges; Linux/macOS and their filesystem behavior were not tested. The byte counter measures application body reads, not transport buffering. No load/soak testing or full-size physical disk exhaustion test; abrupt process termination can leave artifacts.
 
 This is a local prototype. No API, sessions/ownership, queue, SQLite, restart/expiry recovery, web rate limits, persistent/global disk quotas or public deployment isolation exists. These remain M4+; no production-ready claim. CSV input stays owned by the user and is not deleted. Reports/plans/ZIP contain private data and must remain private.
 
 ## Next concrete action
 
-Stop after M3 and independently review the local implementation and sample ZIP. M4 may begin only after a separate explicit assignment.
+Independently review the M2–M3 fixes and their documented limitations. Do not begin M4 without a separate assignment.

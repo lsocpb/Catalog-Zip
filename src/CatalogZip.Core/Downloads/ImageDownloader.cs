@@ -77,7 +77,6 @@ public sealed class ImageDownloader
                 var status = (int)response.StatusCode;
                 retry = status is 429 or 500 or 502 or 503 or 504;
                 delay = GetRetryDelay(response, attempt, context);
-                // Error and rejected bodies are streamed and charged too; never retry uncounted traffic.
                 error = status is >= 300 and <= 399 ? "REDIRECT_BLOCKED" : status != 200 ? "HTTP_ERROR" : null;
                 if (error is not null && !retry)
                 {
@@ -91,62 +90,66 @@ public sealed class ImageDownloader
                     if (!retry) { terminalResponseError = error; }
                 }
 
-                await using var body = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
-                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[64 * 1024];
-                var header = new byte[32];
-                var headerLength = 0;
-                long bytes = 0;
-                while (true)
-                {
-                    int read;
-                    try
-                    {
-                        read = await body.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
-                    }
-                    catch (IOException exception)
-                    {
-                        throw new HttpRequestException("Response stream failed.", exception);
-                    }
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    bytes += read;
-                    context.AddReceivedBytes(read);
-                    if (bytes > context.Limits.MaximumImageBytes)
-                    {
-                        throw new ExportFailureException("IMAGE_TOO_LARGE", "Response exceeds the per-attempt byte limit.");
-                    }
-
-                    var take = Math.Min(read, header.Length - headerLength);
-                    buffer.AsSpan(0, take).CopyTo(header.AsSpan(headerLength));
-                    headerLength += take;
-                    if (error is null && headerLength == header.Length && ImageSignature.GetExtension(header, mediaType) is null)
-                    {
-                        throw new ExportFailureException("INVALID_IMAGE_TYPE", "Response signature does not match a supported image media type.");
-                    }
-
-                    hash.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), linked.Token).ConfigureAwait(false);
-                }
-
-                if (response.Content.Headers.ContentLength is long length && length != bytes)
-                {
-                    // A truncated/misframed response is a transport failure, not a valid image.
-                    throw new HttpRequestException("Response length mismatch.");
-                }
-
-                var extension = ImageSignature.GetExtension(header.AsSpan(0, headerLength), mediaType);
-                error ??= extension is null ? "INVALID_IMAGE_TYPE" : null;
+                context.ThrowIfStopped();
                 if (error is null)
                 {
-                    await output.FlushAsync(linked.Token).ConfigureAwait(false);
-                    context.ThrowIfStopped();
-                    keepFile = true;
-                    return new DownloadResult(source.Id, path, extension, bytes, Convert.ToHexStringLower(hash.GetHashAndReset()), null, attempt, cleanupErrors);
+                    await using var body = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+                    await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous);
+                    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var buffer = new byte[64 * 1024];
+                    var header = new byte[32];
+                    var headerLength = 0;
+                    long bytes = 0;
+                    while (true)
+                    {
+                        int read;
+                        try
+                        {
+                            read = await body.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
+                        }
+                        catch (IOException exception)
+                        {
+                            throw new HttpRequestException("Response stream failed.", exception);
+                        }
+                        if (read == 0)
+                        {
+                            break;
+                        }
+
+                        bytes += read;
+                        context.AddReceivedBytes(read);
+                        if (bytes > context.Limits.MaximumImageBytes)
+                        {
+                            throw new ExportFailureException("IMAGE_TOO_LARGE", "Response exceeds the per-attempt byte limit.");
+                        }
+
+                        var take = Math.Min(read, header.Length - headerLength);
+                        buffer.AsSpan(0, take).CopyTo(header.AsSpan(headerLength));
+                        headerLength += take;
+                        if (error is null && headerLength == header.Length && ImageSignature.GetExtension(header, mediaType) is null)
+                        {
+                            throw new ExportFailureException("INVALID_IMAGE_TYPE", "Response signature does not match a supported image media type.");
+                        }
+
+                        hash.AppendData(buffer, 0, read);
+                        await output.WriteAsync(buffer.AsMemory(0, read), linked.Token).ConfigureAwait(false);
+                    }
+
+                    if (response.Content.Headers.ContentLength is long length && length != bytes)
+                    {
+                        // A truncated/misframed response is a transport failure, not a valid image.
+                        throw new HttpRequestException("Response length mismatch.");
+                    }
+
+                    var extension = ImageSignature.GetExtension(header.AsSpan(0, headerLength), mediaType);
+                    error ??= extension is null ? "INVALID_IMAGE_TYPE" : null;
+                    if (error is null)
+                    {
+                        await output.FlushAsync(linked.Token).ConfigureAwait(false);
+                        context.ThrowIfStopped();
+                        keepFile = true;
+                        return new DownloadResult(source.Id, path, extension, bytes, Convert.ToHexStringLower(hash.GetHashAndReset()), null, attempt, cleanupErrors);
+                    }
                 }
             }
             catch (ExportFailureException exception) when (exception.Code != "LIMIT_EXCEEDED")
@@ -156,6 +159,7 @@ public sealed class ImageDownloader
             }
             catch (HttpRequestException exception)
             {
+                context.ThrowIfStopped();
                 var unsafeFailure = FindPolicyFailure(exception);
                 error = unsafeFailure?.Code ?? terminalResponseError ?? "DOWNLOAD_FAILED";
                 retry = unsafeFailure is null && terminalResponseError is null;
@@ -175,6 +179,7 @@ public sealed class ImageDownloader
                 }
             }
 
+            context.ThrowIfStopped();
             if (!retry || attempt == context.Limits.MaximumAttempts || cleanupErrors.Count != 0)
             {
                 return new DownloadResult(source.Id, null, null, 0, null, error, attempt, cleanupErrors);

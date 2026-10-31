@@ -54,8 +54,20 @@ public sealed class ExportService
                 throw new ExportFailureException("OUTPUT_EXISTS", "Output already exists.");
             }
 
+            var outputDirectory = Path.GetDirectoryName(output);
+            if (string.IsNullOrEmpty(outputDirectory) || !Directory.Exists(outputDirectory))
+            {
+                throw new ExportFailureException("IO_ERROR", "Output directory does not exist.");
+            }
+
+            if (string.Equals(ResolvePath(input), ResolvePath(output), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ExportFailureException("INVALID_ARGUMENT", "Input and output paths must differ.");
+            }
+
+            await using var inputFile = new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             Catalogue catalogue;
-            using (var csv = await ReadInputAsync(input, context).ConfigureAwait(false))
+            using (var csv = await ReadInputAsync(inputFile, context).ConfigureAwait(false))
             {
                 catalogue = CsvCatalogueReader.Read(csv, limits.MaximumRecords, context.Token);
             }
@@ -70,7 +82,7 @@ public sealed class ExportService
                 throw new ExportFailureException("NO_IMAGES_DOWNLOADED", "No images were successfully downloaded.");
             }
 
-            temporaryArchive = Path.Combine(Path.GetDirectoryName(output)!, ".catalogzip-" + Guid.NewGuid().ToString("N") + ".tmp");
+            temporaryArchive = Path.Combine(outputDirectory, ".catalogzip-" + Guid.NewGuid().ToString("N") + ".tmp");
             await using (var target = createArchiveOutput(temporaryArchive))
             {
                 await ArchiveWriter.WriteAsync(target, plan, results, context).ConfigureAwait(false);
@@ -165,9 +177,28 @@ public sealed class ExportService
         }
     }
 
-    private async Task<MemoryStream> ReadInputAsync(string path, ExportContext context)
+    // Resolve each existing path component, including directory links. This is a
+    // conservative preflight, not a defence against concurrent filesystem changes.
+    private static string ResolvePath(string path)
     {
-        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var root = Path.GetPathRoot(path)!;
+        var current = root;
+        var parts = path[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (var part in parts.Where(part => part.Length != 0))
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (info.LinkTarget is not null)
+            {
+                current = info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? current;
+            }
+        }
+
+        return Path.GetFullPath(current);
+    }
+
+    private async Task<MemoryStream> ReadInputAsync(FileStream input, ExportContext context)
+    {
         if (input.Length > limits.MaximumInputBytes)
         {
             throw new ExportFailureException("LIMIT_EXCEEDED", "CSV exceeds the input byte limit.");

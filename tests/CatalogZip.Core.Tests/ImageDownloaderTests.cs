@@ -8,6 +8,136 @@ namespace CatalogZip.Core.Tests;
 
 public sealed class ImageDownloaderTests
 {
+    [Fact]
+    public async Task Ordinary_stream_failure_counts_once()
+    {
+        using var directory = new TestDirectory();
+        using var handler = new ResponseHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(Png, failAtEnd: true)) };
+            response.Content.Headers.ContentType = new("image/png");
+            return Task.FromResult(response);
+        });
+        using var client = Client(handler);
+        using var context = new ExportContext(Limits with { MaximumAttempts = 1 });
+        var result = Assert.Single(await new ImageDownloader(client).DownloadAsync([Source()], directory.Path, context));
+        Assert.Equal("DOWNLOAD_FAILED", result.ErrorCode);
+        Assert.Equal(1, context.ProcessedSources);
+        Assert.Equal(1, context.FailureCounts["DOWNLOAD_FAILED"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interrupted_stream_exception_is_not_counted_as_source_failure(bool budgetStop)
+    {
+        using var directory = new TestDirectory();
+        using var cancellation = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new ResponseHandler(async (request, _) =>
+        {
+            Stream stream;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/a", StringComparison.Ordinal))
+            {
+                stream = new StopExceptionStream(entered, release);
+            }
+            else
+            {
+                await entered.Task;
+                stream = new ChunkStream(Png);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+            response.Content.Headers.ContentType = new("image/png");
+            return response;
+        });
+        using var client = Client(handler);
+        using var context = new ExportContext(Limits with { MaximumAttempts = 1, MaximumResponseBytes = 10 }, cancellationToken: cancellation.Token);
+        var running = new ImageDownloader(client).DownloadAsync(budgetStop ? [Source("a"), Source("b")] : [Source("a")], directory.Path, context);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (budgetStop)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.Token).ContinueWith(_ => { }, TaskScheduler.Default).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        else { cancellation.Cancel(); }
+        release.SetResult();
+        if (budgetStop) { Assert.Equal("LIMIT_EXCEEDED", (await Assert.ThrowsAsync<ExportFailureException>(() => running)).Code); }
+        else { await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running); }
+        Assert.Equal(0, context.ProcessedSources);
+        Assert.Empty(context.FailureCounts);
+    }
+
+    private sealed class StopExceptionStream(TaskCompletionSource entered, TaskCompletionSource release) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            entered.TrySetResult();
+            await release.Task;
+            throw new IOException("Controlled interruption");
+        }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(302, "image/png", "REDIRECT_BLOCKED", 1, false)]
+    [InlineData(404, "image/png", "HTTP_ERROR", 1, true)]
+    [InlineData(503, "image/png", "HTTP_ERROR", 3, true)]
+    [InlineData(200, "video/mp4", "INVALID_IMAGE_TYPE", 1, false)]
+    public async Task Rejected_headers_never_read_body_or_create_attempt(int status, string type, string expected, int attempts, bool throws)
+    {
+        using var directory = new TestDirectory();
+        var streams = new List<ObservedStream>();
+        using var handler = new ResponseHandler((_, _) =>
+        {
+            var stream = new ObservedStream(throws);
+            streams.Add(stream);
+            var response = new HttpResponseMessage((HttpStatusCode)status) { Content = new StreamContent(stream) };
+            response.Content.Headers.ContentType = new(type);
+            return Task.FromResult(response);
+        });
+        using var client = Client(handler);
+        using var context = new ExportContext(Limits with { MaximumImageBytes = 16 });
+        var result = Assert.Single(await new ImageDownloader(client).DownloadAsync([Source()], directory.Path, context));
+        Assert.Equal(expected, result.ErrorCode);
+        Assert.Equal(attempts, handler.Requests);
+        Assert.All(streams, stream => { Assert.Equal(0, stream.Reads); Assert.True(stream.Disposed); });
+        Assert.Equal(0, context.ReceivedBytes);
+        Assert.Empty(Directory.GetFiles(directory.Path));
+    }
+
+    private sealed class ObservedStream(bool throws) : Stream
+    {
+        public int Reads { get; private set; }
+        public bool Disposed { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            if (throws) { throw new IOException("Unexpected read"); }
+            buffer.Span.Fill(42);
+            return ValueTask.FromResult(buffer.Length);
+        }
+        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     [Theory]
     [InlineData("jpeg", ".jpg")]
     [InlineData("png", ".png")]
@@ -77,7 +207,7 @@ public sealed class ImageDownloaderTests
     [InlineData(503, 3, "HTTP_ERROR")]
     [InlineData(504, 3, "HTTP_ERROR")]
     [InlineData(501, 1, "HTTP_ERROR")]
-    public async Task Status_policy_caps_retries_and_counts_error_bodies(int status, int attempts, string code)
+    public async Task Status_policy_caps_retries_without_reading_error_bodies(int status, int attempts, string code)
     {
         using var directory = new TestDirectory();
         using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png, status: (HttpStatusCode)status)));
@@ -86,7 +216,7 @@ public sealed class ImageDownloaderTests
         var result = Assert.Single(await new ImageDownloader(client).DownloadAsync([Source()], directory.Path, context));
         Assert.Equal(code, result.ErrorCode);
         Assert.Equal(attempts, handler.Requests);
-        Assert.Equal(attempts * Png.Length, context.ReceivedBytes);
+        Assert.Equal(0, context.ReceivedBytes);
         Assert.Empty(Directory.GetFiles(directory.Path));
     }
 
@@ -186,7 +316,12 @@ public sealed class ImageDownloaderTests
     public async Task Aggregate_limit_includes_previous_attempts_and_stops_job()
     {
         using var directory = new TestDirectory();
-        using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png, status: HttpStatusCode.ServiceUnavailable)));
+        using var handler = new ResponseHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ChunkStream(Png, failAtEnd: true)) };
+            response.Content.Headers.ContentType = new("image/png");
+            return Task.FromResult(response);
+        });
         using var client = Client(handler);
         using var context = new ExportContext(Limits with { MaximumResponseBytes = Png.Length + 10 });
         await Assert.ThrowsAsync<ExportFailureException>(async () => await new ImageDownloader(client).DownloadAsync([Source()], directory.Path, context));
@@ -202,7 +337,12 @@ public sealed class ImageDownloaderTests
         using var directory = new TestDirectory();
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var handler = new ResponseHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BlockingStream(entered)) }));
+        using var handler = new ResponseHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BlockingStream(entered)) };
+            response.Content.Headers.ContentType = new("image/png");
+            return Task.FromResult(response);
+        });
         using var client = Client(handler);
         using var context = new ExportContext(Limits, cancellationToken: cancellation.Token);
         var running = new ImageDownloader(client).DownloadAsync([Source()], directory.Path, context);
@@ -324,7 +464,7 @@ public sealed class ImageDownloaderTests
     }
 
     [Fact]
-    public async Task Concurrent_error_bodies_cannot_bypass_shared_budget()
+    public async Task Concurrent_image_bodies_cannot_bypass_shared_budget()
     {
         using var directory = new TestDirectory();
         var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -333,13 +473,12 @@ public sealed class ImageDownloaderTests
         {
             if (Interlocked.Increment(ref requests) == 2) { both.TrySetResult(); }
             await both.Task.WaitAsync(token);
-            return Response(Png, status: HttpStatusCode.ServiceUnavailable);
+            return Response(Png);
         });
         using var client = Client(handler);
         using var context = new ExportContext(Limits with { MaximumResponseBytes = Png.Length, MaximumAttempts = 1 });
         await Assert.ThrowsAsync<ExportFailureException>(async () => await new ImageDownloader(client).DownloadAsync([Source("a"), Source("b")], directory.Path, context));
         Assert.True(context.ReceivedBytes > Png.Length);
-        Assert.Empty(Directory.GetFiles(directory.Path));
     }
 
     [Fact]

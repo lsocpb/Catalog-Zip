@@ -11,6 +11,22 @@ namespace CatalogZip.Core.Tests;
 
 public sealed class ConnectionPolicyTests
 {
+    [Fact]
+    public async Task Real_socket_connector_connects_mapped_ipv4_to_local_listener()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        var accept = listener.AcceptSocketAsync(timeout.Token);
+        await using var stream = await new SocketAddressConnector().ConnectAsync(IPAddress.Loopback.MapToIPv6(), endpoint.Port, timeout.Token);
+        using var peer = await accept;
+        await stream.WriteAsync(new byte[] { 42 }, timeout.Token);
+        var bytes = new byte[1];
+        Assert.Equal(1, await peer.ReceiveAsync(bytes, SocketFlags.None, timeout.Token));
+        Assert.Equal(42, bytes[0]);
+    }
+
     [Theory]
     [InlineData("0.1.2.3")]
     [InlineData("10.0.0.1")]
@@ -80,7 +96,7 @@ public sealed class ConnectionPolicyTests
         var connector = new RecordingConnector();
         var policy = new SafeConnectionPolicy(resolver, connector);
         await using var stream = await policy.ConnectAsync(new("cdn.shopify.com", 443), CancellationToken.None);
-        Assert.Equal(expected, Assert.Single(connector.Addresses));
+        Assert.Equal(expected.IsIPv4MappedToIPv6 ? expected.MapToIPv4() : expected, Assert.Single(connector.Addresses));
         Assert.Equal(1, resolver.Calls);
         Assert.Equal(443, connector.Port);
         // A second answer would be prohibited. Reconnecting must revalidate and refuse it.
@@ -112,6 +128,7 @@ public sealed class ConnectionPolicyTests
         Assert.Null(handler.SslOptions.RemoteCertificateValidationCallback);
         Assert.Null(handler.SslOptions.ClientCertificates);
         Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.Equal(0, handler.MaxResponseDrainSize);
         Assert.Equal(2, handler.MaxConnectionsPerServer);
     }
 

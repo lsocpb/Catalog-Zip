@@ -24,6 +24,7 @@ internal sealed class SocketAddressConnector : IAddressConnector
 {
     public async ValueTask<Stream> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
     {
+        if (address.IsIPv4MappedToIPv6) { address = address.MapToIPv4(); }
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
@@ -55,7 +56,7 @@ internal sealed class SafeConnectionPolicy(IDestinationResolver resolver, IAddre
         }
 
         SocketException? lastFailure = null;
-        foreach (var address in addresses.Distinct())
+        foreach (var address in addresses.Select(address => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).Distinct())
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
@@ -91,6 +92,7 @@ public static class SafeHttpClient
             UseCookies = false,
             Credentials = null,
             AutomaticDecompression = DecompressionMethods.None,
+            MaxResponseDrainSize = 0,
             MaxConnectionsPerServer = 2,
             MaxResponseHeadersLength = 32,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),

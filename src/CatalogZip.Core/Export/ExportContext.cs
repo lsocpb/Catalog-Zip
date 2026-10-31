@@ -14,6 +14,7 @@ public sealed class ExportContext : IDisposable
     private readonly ConcurrentDictionary<string, int> failureCounts = new(StringComparer.Ordinal);
     private int processedSources;
     private int successfulSources;
+    private readonly object stateLock = new();
 
     public ExportContext(ExportLimits limits, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
     {
@@ -38,14 +39,18 @@ public sealed class ExportContext : IDisposable
 
     internal void RecordSourceResult(string? errorCode)
     {
-        Interlocked.Increment(ref processedSources);
-        if (errorCode is null)
+        lock (stateLock)
         {
-            Interlocked.Increment(ref successfulSources);
-        }
-        else
-        {
-            failureCounts.AddOrUpdate(errorCode, 1, (_, count) => count + 1);
+            ThrowIfStopped();
+            Interlocked.Increment(ref processedSources);
+            if (errorCode is null)
+            {
+                Interlocked.Increment(ref successfulSources);
+            }
+            else
+            {
+                failureCounts.AddOrUpdate(errorCode, 1, (_, count) => count + 1);
+            }
         }
     }
 
@@ -61,12 +66,17 @@ public sealed class ExportContext : IDisposable
 
     internal void AddReceivedBytes(int count)
     {
-        if (Interlocked.Add(ref receivedBytes, count) > Limits.MaximumResponseBytes)
+        bool exceeded;
+        lock (stateLock)
         {
-            Interlocked.Exchange(ref budgetExceeded, 1);
-            linked.Cancel();
+            exceeded = Interlocked.Add(ref receivedBytes, count) > Limits.MaximumResponseBytes;
+            if (exceeded)
+            {
+                Interlocked.Exchange(ref budgetExceeded, 1);
+            }
         }
 
+        if (exceeded) { linked.Cancel(); }
         ThrowIfStopped();
     }
 

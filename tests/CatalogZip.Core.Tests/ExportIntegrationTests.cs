@@ -12,6 +12,108 @@ namespace CatalogZip.Core.Tests;
 
 public sealed class ExportIntegrationTests
 {
+    [WindowsFact]
+    public async Task Windows_extended_alias_cannot_replace_input()
+    {
+        using var directory = new TestDirectory();
+        var input = await WriteCsv(directory, MixedCsv);
+        var before = await File.ReadAllBytesAsync(input);
+        using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png)));
+        using var client = Client(handler);
+        var result = await new ExportService(new ImageDownloader(client), Limits).ExportAsync(input, @"\\?\" + input, overwrite: true);
+        Assert.NotEqual(ExportOutcome.Completed, result.Outcome);
+        Assert.Equal(before, await File.ReadAllBytesAsync(input));
+        Assert.Equal(new[] { "input.csv" }, Directory.GetFiles(directory.Path).Select(Path.GetFileName));
+    }
+
+    [WindowsFact]
+    public async Task Windows_directory_alias_cannot_replace_input()
+    {
+        using var directory = new TestDirectory();
+        var actual = Directory.CreateDirectory(Path.Combine(directory.Path, "actual"));
+        var alias = Path.Combine(directory.Path, "alias");
+        MakeLink("/J", alias, actual.FullName);
+        try
+        {
+            var input = Path.Combine(actual.FullName, "input.csv");
+            await File.WriteAllTextAsync(input, MixedCsv);
+            using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png)));
+            using var client = Client(handler);
+            var result = await new ExportService(new ImageDownloader(client), Limits).ExportAsync(input, Path.Combine(alias, "input.csv"), overwrite: true);
+            Assert.NotEqual(ExportOutcome.Completed, result.Outcome);
+            Assert.Equal(MixedCsv, await File.ReadAllTextAsync(input));
+            Assert.Equal(MixedCsv, await File.ReadAllTextAsync(Path.Combine(alias, "input.csv")));
+        }
+        finally { Directory.Delete(alias); }
+    }
+
+    [WindowsFact]
+    public void Windows_move_distinguishes_hardlink_from_directory_alias()
+    {
+        using var directory = new TestDirectory();
+        var input = Path.Combine(directory.Path, "input.csv");
+        var link = Path.Combine(directory.Path, "hard.csv");
+        var source = Path.Combine(directory.Path, "new.tmp");
+        File.WriteAllText(input, "original");
+        MakeLink("/H", link, input);
+        File.WriteAllText(link, "same identity");
+        Assert.Equal("same identity", File.ReadAllText(input));
+        File.WriteAllText(source, "replacement");
+        File.Move(source, link, overwrite: true);
+        Assert.Equal("same identity", File.ReadAllText(input));
+        Assert.Equal("replacement", File.ReadAllText(link));
+    }
+
+    [WindowsFact]
+    public void Windows_move_through_directory_and_case_alias_replaces_the_input_entry()
+    {
+        using var directory = new TestDirectory();
+        var actual = Directory.CreateDirectory(Path.Combine(directory.Path, "actual"));
+        var alias = Path.Combine(directory.Path, "alias");
+        MakeLink("/J", alias, actual.FullName);
+        try
+        {
+            var input = Path.Combine(actual.FullName, "input.csv");
+            var output = Path.Combine(alias, "INPUT.CSV");
+            var source = Path.Combine(actual.FullName, "new.tmp");
+            File.WriteAllText(input, "original");
+            Assert.Equal("original", File.ReadAllText(output));
+            File.WriteAllText(output, "same identity");
+            Assert.Equal("same identity", File.ReadAllText(input));
+            File.WriteAllText(source, "replacement");
+            File.Move(source, output, overwrite: true);
+            Assert.Equal("replacement", File.ReadAllText(input));
+            Assert.Equal("replacement", File.ReadAllText(output));
+        }
+        finally { Directory.Delete(alias); }
+    }
+
+    private static void MakeLink(string option, string link, string target)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+        {
+            ArgumentList = { "/c", "mklink", option, link, target },
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    [Fact]
+    public async Task Missing_output_directory_is_rejected_before_downloads()
+    {
+        using var directory = new TestDirectory();
+        var input = await WriteCsv(directory, MixedCsv);
+        using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png)));
+        using var client = Client(handler);
+        var output = Path.Combine(directory.Path, "missing", "result.zip");
+        var result = await new ExportService(new ImageDownloader(client), Limits).ExportAsync(input, output);
+        Assert.Equal("IO_ERROR", result.ErrorCode);
+        Assert.Equal(0, handler.Requests);
+        Assert.False(File.Exists(output));
+    }
+
     private const string Shared = "https://cdn.shopify.com/shared?v=1&width=50";
     private const string Other = "https://cdn.shopify.com/other?v=2";
     private const string Missing = "https://cdn.shopify.com/missing?v=secret";
@@ -264,14 +366,19 @@ public sealed class ExportIntegrationTests
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var workingPath = Path.Combine(directory.Path, "work");
-        using var handler = new ResponseHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        using var handler = new ResponseHandler((_, _) =>
         {
-            Content = new StreamContent(new ObservedBlockingStream(() =>
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new ObservedBlockingStream(() =>
             {
                 Assert.Single(Directory.GetFiles(workingPath, "*.part"));
                 entered.TrySetResult();
-            })),
-        }));
+            }))
+            };
+            response.Content.Headers.ContentType = new("image/png");
+            return Task.FromResult(response);
+        });
         using var client = Client(handler);
         var running = new ExportService(new ImageDownloader(client), Limits, null, () => Directory.CreateDirectory(workingPath))
             .ExportAsync(input, output, overwrite: overwrite, cancellationToken: cancellation.Token);
