@@ -118,8 +118,8 @@ DoD: complete API flow tested with two separate sessions; foreign requests fail;
 Depends on: M4. Covers: F04, F10.
 
 Tasks:
-1. Four views: upload/instructions, preview/selection, progress, result. English first, no marketing site required. Complete GET /api/session before upload; send the mutation header, and reuse the export UUID header for request retries. Use the returned statusUrl for polling.
-2. Explicit warnings for no-image products and blocked URLs, safe default select all eligible products, server-calculated selected counts.
+1. Per the explicit M5 brief, add Framepack landing and Help alongside upload/instructions, preview/selection, progress and result. English first. Complete GET /api/session before upload; send the mutation header, and reuse the export UUID header for request retries. Use the returned statusUrl for recovery/polling.
+2. Explicit warnings for no-image products and blocked URLs; safe default selects products with image references. API M4 exposes catalogue counts and IDs, not selected-source totals, per-product image counts or an exact plan. Show those server totals and the selected-ID count; label the tree as an example rather than inventing selected image counts or adding a preview contract for decoration.
 3. Poll job endpoint and stop on terminal states; show partial and total failure correctly; provide cancel, download and delete actions.
 4. Accessible focus/error/status behaviors; loading/empty/network failure states. No fabricated ETA, no remote thumbnail loading.
 5. Playwright E2E using deterministic local transport fixtures, plus manual inspection at desktop and narrow viewport.

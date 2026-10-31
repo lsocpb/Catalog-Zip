@@ -76,6 +76,16 @@ app.UseStatusCodePages(async status =>
         extensions: new Dictionary<string, object?> { ["code"] = code }).ExecuteAsync(status.HttpContext);
 });
 app.MapCatalogZip();
+// Optional local production UI. --webroot points to the independently built web/dist.
+// API misses must remain API errors; only known client routes receive the SPA.
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    app.UseStaticFiles();
+    foreach (var route in new[] { "/", "/export", "/help", "/imports/{id}", "/exports/{id}" })
+    {
+        app.MapGet(route, () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
+    }
+}
 await app.RunAsync();
 
 public partial class Program;

@@ -8,3 +8,12 @@
 **/TestResults/
 
 /docs/reviews/
+/.agents
+/web/node_modules/
+/web/dist/
+/web/playwright-report/
+/web/test-results/
+/.playwright-mcp/
+/docs/design/stitch
+.codex
+.impeccable

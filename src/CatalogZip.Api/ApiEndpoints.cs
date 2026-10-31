@@ -105,7 +105,7 @@ public static class ApiEndpoints
         using var abort = linked.Token.Register(context.Abort);
         context.Response.ContentType = "application/zip";
         context.Response.ContentLength = lease.Stream.Length;
-        context.Response.Headers.ContentDisposition = "attachment; filename=CatalogZip.zip";
+        context.Response.Headers.ContentDisposition = "attachment; filename=Framepack.zip";
         try { await lease.Stream.CopyToAsync(context.Response.Body, linked.Token); }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { context.Abort(); }
         catch (IOException) { context.Abort(); }

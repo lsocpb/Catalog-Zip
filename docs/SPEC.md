@@ -2,7 +2,7 @@
 
 Version: 1.1 · 2026-10-31 · Status: implementation-ready for a local prototype, not approved for public launch.
 
-This document defines WHAT the product must do. IMPLEMENTATION_PLAN.md defines delivery order and technical tasks. Requirements here take precedence over examples and task notes. Record changes explicitly; do not silently expand scope. CatalogZip is a working name, not a cleared brand.
+This document defines WHAT the product must do. IMPLEMENTATION_PLAN.md defines delivery order and technical tasks. Requirements here take precedence over examples and task notes. Record changes explicitly; do not silently expand scope. Per the explicit M5 brief, Framepack is the user-visible name; CatalogZip remains the internal project name. No brand clearance is claimed.
 
 ## 1. Product and release boundaries
 

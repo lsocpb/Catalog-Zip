@@ -1,6 +1,73 @@
-# CatalogZip
+# Framepack / CatalogZip
 
-Local M0–M4 prototype: inspect a Shopify CSV and export product-organized image ZIPs through the CLI or an anonymous-session HTTPS API with SQLite, a bounded worker queue and private file lifecycle. `inspect`, `plan`, upload and preview perform no image HTTP/DNS requests. This is not a public beta. Frontend and hosting remain outside this implementation.
+Local M0–M5 prototype: Framepack is the React interface for CatalogZip's CSV image exporter. Landing, Help and the complete upload → selection → export → download flow use the existing anonymous-session HTTPS API. Internal project and CLI names remain CatalogZip. Upload/preview perform no image HTTP/DNS requests. This is not a public beta; public hosting is outside this implementation.
+
+## Framepack frontend (M5)
+
+Use Node **20.19+ in the 20.x line, or 22.12+**, and npm (verified: Node 20.19.5 / npm 10.8.2). Dependencies are pinned in one `web/package-lock.json`. Prepare HTTPS from the repository root:
+
+```powershell
+dotnet dev-certs https --trust
+New-Item -ItemType Directory -Force .local/https | Out-Null
+dotnet dev-certs https --export-path .local/https/localhost.pem --format PEM --no-password
+dotnet restore CatalogZip.slnx --locked-mode
+dotnet build CatalogZip.slnx --no-restore
+Set-Location web
+npm ci
+Set-Location ..
+```
+
+Keep the ignored PEM/key private. npm launchers add this certificate to Node's trusted roots with `NODE_EXTRA_CA_CERTS`. Certificate verification remains enabled in the proxy and browser.
+
+Run the development API from the root in one terminal:
+
+```powershell
+$env:CatalogZip__Origin = 'https://localhost:5173'
+$env:CatalogZip__DataRoot = Join-Path (Get-Location) '.local/catalogzip'
+dotnet run --project src/CatalogZip.Api --no-build --no-restore --no-launch-profile -- --urls https://localhost:7240
+```
+
+In a second terminal, run `cd web` then `npm run dev`. Open **https://localhost:5173**. Vite proxies `/api` to HTTPS 7240 with `secure: true` and preserves browser Origin. API Origin must be **5173** in this mode; cookie security and CSRF remain enforced, without CORS.
+
+To serve the **production build locally**, stop the development API and run from the root:
+
+```powershell
+Set-Location web
+npm run build
+Set-Location ..
+$env:CatalogZip__Origin = 'https://localhost:7240'
+$env:CatalogZip__DataRoot = Join-Path (Get-Location) '.local/catalogzip'
+$uiRoot = Join-Path (Get-Location) 'web/dist'
+dotnet run --project src/CatalogZip.Api --no-build --no-restore --no-launch-profile -- --urls https://localhost:7240 --webroot $uiRoot
+```
+
+Open **https://localhost:7240**. Deep-route refresh works for Help, imports and jobs. Only known UI routes receive the SPA; API misses remain problem JSON. Private data is never served. This is local inspection, not deployment.
+
+### Frontend checks and offline browser tests
+
+Prepare the separate test executable from the root, then run in `web`:
+
+```powershell
+dotnet restore tests/e2e/Framepack.BrowserHost.csproj --locked-mode
+Set-Location web
+npm exec playwright install chromium
+npm run typecheck
+npm run lint
+npm run build
+npm test
+npm run test:e2e
+npm run test:visual
+npm run test:proxy
+npm audit
+```
+
+Playwright starts/reuses HTTPS host 7241. The proxy check starts/reuses API 7240 and Vite 5173; stop conflicting processes first. Tests require the trusted/exported certificate above. `npm test` uses controlled API responses and axe. `test:e2e` uses real API/Core/SQLite/files/sessions/CSRF/ZIP, replacing only outbound image transport inside the test executable. Synthetic sources supply success, 404 and cancellable delay; no public test endpoints or Internet. One test downloads and reads the real ZIP. `test:proxy` checks real browser Origin/cookies through Vite. Never run the browser test executable publicly.
+
+Ignored artifacts: `.artifacts/m5/`; backend TRX: `.artifacts/m5-test-results/`. Captures cover 390×844, 768×1024, 1366×768 and 1440×900. [M5 report](docs/M5_REPORT.md) and [STATUS](docs/STATUS.md) record actual results and limitations.
+
+The archive tree is explicitly an **example**: API preview exposes no exact plan, per-product image counts or selected-source totals. Select all eligible applies to all catalogue products with references, independently of search. No-image products can be included for manifest records in mixed exports. Session storage holds only resource IDs, selected IDs and pending idempotent requests; no cookie/CSRF secret is read or stored. Closing a tab loses these hints; resource URLs still work within the same valid cookie session.
+
+Downloads use a native authenticated transfer after a status check. The UI reports the request, not transfer completion; expiry/deletion can race the native request. Check browser downloads and refresh status if unavailable.
 
 ## Setup and checks
 
@@ -29,7 +96,7 @@ $env:CatalogZip__DataRoot = Join-Path (Get-Location) '.local/catalogzip'
 dotnet run --project src/CatalogZip.Api --no-build --no-launch-profile -- --urls https://localhost:7240
 ```
 
-Trust the development certificate locally; do not disable TLS, cookie security or certificate validation. Listen only on localhost. `Origin` must be the exact HTTPS authority used by the client, without trailing slash. The API has no screens, no static file middleware and no CORS access. [API.md](docs/API.md) includes the complete cookie/upload/select/export/poll/download/delete flow and [OpenAPI](docs/openapi.yaml). Bootstrap `GET /api/session` before uploading; mutations require `Origin` and `X-CatalogZip-Request: 1`; exports also require a UUID `Idempotency-Key`. Reuse that key on retries.
+Trust the development certificate locally; do not disable TLS, cookie security or certificate validation. Listen only on localhost. `Origin` must be the exact HTTPS authority used by the client, without trailing slash. The API optionally serves Framepack's production build via `--webroot` and has no CORS access. [API.md](docs/API.md) includes the complete cookie/upload/select/export/poll/download/delete flow and [OpenAPI](docs/openapi.yaml). Bootstrap `GET /api/session` before uploading; mutations require `Origin` and `X-CatalogZip-Request: 1`; exports also require a UUID `Idempotency-Key`. Reuse that key on retries.
 
 Configuration is under `CatalogZip` in ASP.NET configuration; use environment keys such as `CatalogZip__QueueCapacity=5`, `CatalogZip__StorageBudgetBytes=8589934592`, `CatalogZip__DownloadTimeout=00:05:00` and `CatalogZip__Export__MaximumDuration=00:10:00`. All Core limits below apply. Defaults: one worker, two concurrent downloads, five queued jobs globally, one active job/session, five starts/hour/session, twenty/IP/hour, sixty/global/hour, five imports/session, one hundred imports globally, one thousand sessions, eight download leases, two concurrent upload readers and 8 GiB managed storage. Limits are checked at startup and admission; storage reservations can reject before queue capacity is reached.
 
@@ -44,7 +111,7 @@ dotnet test tests/CatalogZip.Api.Tests --no-build --no-restore --filter Local_HT
 dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m4-test-results
 ```
 
-No test requires the Internet or Shopify. On restricted Windows sandboxes Schannel may require running tests in a normal user process. Dependency lockfiles include EF SQLite and MVC testing 10.0.5, TimeProvider.Testing 10.1.0 and the audited native SQLite bundle 3.0.5. [STATUS](docs/STATUS.md) records actual checks and review readiness. No public deployment, M5 UI or independent M4 acceptance is claimed.
+No test requires the Internet or Shopify. On restricted Windows sandboxes Schannel may require running tests in a normal user process. Dependency lockfiles include EF SQLite and MVC testing 10.0.5, TimeProvider.Testing 10.1.0 and the audited native SQLite bundle 3.0.5. [STATUS](docs/STATUS.md) records actual checks and review readiness. No public deployment or independent M4/M5 acceptance is claimed.
 
 ## CLI
 
@@ -163,4 +230,4 @@ Plans deliberately contain private catalogue fields and full source URLs for tra
 
 Export commands above perform live downloads and are opt-in; no acceptance test requires public networking. On restricted Windows sandboxes Schannel can fail before TLS handshake with `0x8009030E`; run the offline test suite in a normal user process to exercise its local TLS test. Do not disable certificate validation. Use fresh output names or explicitly request `--overwrite` when repeating examples.
 
-Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, reports and shared CLI/plan export orchestration. CLI owns arguments, Ctrl+C and presentation. API owns HTTP/session checks, SQLite lifecycle, private files, admission, worker and leases. Core has no CLI, ASP.NET, SQLite or frontend dependency. Tests cover controlled HTTP/time/storage, the resolver-to-socket boundary, actual TLS and CLI/API flows. See [docs/STATUS.md](docs/STATUS.md) for executed checks. Work stops at M4; M5 requires a separate assignment.
+Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, reports and shared CLI/plan export orchestration. CLI owns arguments, Ctrl+C and presentation. API owns HTTP/session checks, SQLite lifecycle, private files, admission, worker and leases. React owns interaction and presentation, with no duplicate planner. Core has no CLI, ASP.NET, SQLite or frontend dependency. Tests cover controlled HTTP/time/storage, the resolver-to-socket boundary, actual TLS and CLI/API/browser flows. See [docs/STATUS.md](docs/STATUS.md) for executed checks. Work stops at M5; M6 and deployment need a separate assignment.

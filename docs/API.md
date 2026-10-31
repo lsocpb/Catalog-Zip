@@ -1,6 +1,6 @@
 # Local API contract (M4)
 
-The API is same-origin HTTPS only; no frontend is included. [openapi.yaml](openapi.yaml) describes the wire contract. All responses use `Cache-Control: no-store`; errors are `application/problem+json` with a stable `code` extension. Error text contains no source URL, local path or exception details. A broken download transport is aborted, with its lease released, rather than receiving a second error body.
+The API is same-origin HTTPS only. M5 optionally serves Framepack's built frontend via `--webroot`; see README for production-build inspection and HTTPS Vite proxy setup. Session and JSON contracts are unchanged; the download attachment uses the Framepack name. [openapi.yaml](openapi.yaml) describes the wire contract. All responses use `Cache-Control: no-store`; errors are `application/problem+json` with a stable `code` extension. Error text contains no source URL, local path or exception details. A broken download transport is aborted, with its lease released, rather than receiving a second error body.
 
 ## Session and CSRF
 
@@ -19,7 +19,7 @@ Missing/expired session: 401 `SESSION_REQUIRED`; call bootstrap again. Valid-ses
 | POST `/api/exports` | `{ "importId": "...", "productIds": ["..."] }` and UUID `Idempotency-Key`; 202 + Location + `{jobId,statusUrl}` |
 | GET `/api/exports/{id}` | 200 state, counters, deadlines, terminal summary and download availability |
 | POST `/api/exports/{id}/cancel` | 204; cancel queued/running, preserve status; terminal requests are no-ops |
-| GET `/api/exports/{id}/download` | 200 ZIP attachment for owned completed, unexpired result; otherwise 404 |
+| GET `/api/exports/{id}/download` | 200 ZIP attachment named `Framepack.zip` for owned completed, unexpired result; otherwise 404 |
 | DELETE `/api/exports/{id}` | 204; immediately hide, cancel active work and request file cleanup; subsequent requests for deleted/expired resources return 404 |
 
 Preview includes importId/expiresAt, parsedRecordCount/isPartial, catalogue counts, products (`productId`, handle, title, skus, hasImages) and diagnostics (severity/code/message/productId/sourceRecord). URLs and physical paths are omitted. Names and uploaded MIME types are ignored. File bytes are capped while reading at Core's default 5 MiB, plus a separate 64 KiB multipart envelope allowance; exactly one part, bounded boundary/headers and two concurrent readers. Raw CSV exists only in the bounded parse buffer and is discarded; normalized required fields persist. Invalid/malformed multipart is 400 `INVALID_UPLOAD`; CSV/encoding errors are 400 `INVALID_CSV`/`UNSUPPORTED_ENCODING`; record/byte overflow is 413 `LIMIT_EXCEEDED`.
