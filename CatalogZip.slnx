@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CatalogZip.Core/CatalogZip.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CatalogZip.Core.Tests/CatalogZip.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CatalogZip.Cli/CatalogZip.Cli.csproj" />
+  </Folder>
+</Solution>

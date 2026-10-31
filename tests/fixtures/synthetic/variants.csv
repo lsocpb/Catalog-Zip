@@ -1,0 +1,8 @@
+Handle,Title,Variant SKU,Image Src,Image Position,Variant Image
+alpha,"Board, ""Pro""",DUP,https://cdn.shopify.com/shared.jpg?v=1&width=200,2,https://cdn.shopify.com/shared.jpg?v=1&width=200
+alpha,,DUP,https://cdn.shopify.com/shared.jpg?v=1&width=200,1,https://cdn.shopify.com/variant-only.png
+alpha,Different,,https://cdn.shopify.com/second,1,https://cdn.shopify.com/variant-only.png
+alpha,,LAST,,,https://cdn.shopify.com/shared.jpg?v=1&width=200
+beta,Beta,B,https://cdn.shopify.com/shared.jpg?v=1&width=200,1,
+no-image,,,,,
+,,,https://cdn.shopify.com/orphan,1,

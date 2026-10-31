@@ -1,1 +1,8 @@
 /tests/fixtures/private/
+**/bin/
+**/obj/
+/.artifacts/
+/.vs/
+**/TestResults/
+
+docs/reviews

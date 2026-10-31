@@ -1,3 +1,4 @@
+* text=auto eol=lf
 *.md text eol=lf
 # Preserve CSV fixture bytes, including deliberate LF/CRLF and embedded newlines.
 *.csv -text
