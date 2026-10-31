@@ -15,13 +15,18 @@ public sealed class ExportContext : IDisposable
     private int processedSources;
     private int successfulSources;
     private readonly object stateLock = new();
+    private readonly Action<ExportProgress>? progress;
 
     public ExportContext(ExportLimits limits, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
+        : this(limits, timeProvider, null, cancellationToken) { }
+
+    internal ExportContext(ExportLimits limits, TimeProvider? timeProvider, Action<ExportProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(limits);
         limits.Validate();
         Limits = limits;
         TimeProvider = timeProvider ?? TimeProvider.System;
+        this.progress = progress;
         deadline = new CancellationTokenSource(limits.MaximumDuration, TimeProvider);
         linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
     }
@@ -51,8 +56,11 @@ public sealed class ExportContext : IDisposable
             {
                 failureCounts.AddOrUpdate(errorCode, 1, (_, count) => count + 1);
             }
+            ReportProgress("downloading");
         }
     }
+
+    internal void ReportProgress(string phase) => progress?.Invoke(new ExportProgress(phase, ProcessedSources, SuccessfulSources, ReceivedBytes));
 
     public void ThrowIfStopped()
     {

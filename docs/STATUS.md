@@ -2,74 +2,55 @@
 
 ## Current milestone/task
 
-**M2–M3 review fixes implemented and verified locally; stop before M4.** See `docs/reviews/M2-M3-fixes.md` for evidence, platform limitations and remaining race constraints. No commit or push was made. Ready for independent re-review of the fixes.
-
-M0–M1 review was read and permits M2. No separate resolution record was found among the available repository files. The original ignored review was preserved. For M3, R001 is handled by filtering archive diagnostics to selected products plus global import warnings; accepted inspect/plan diagnostic scope remains as documented. R002 is handled by optional source URL metadata and an explicit URL-free inspect projection.
+**M4 implemented and verified locally; ready for independent review, not independently accepted.** M0–M3 acceptance is recorded in the existing `docs/reviews/M2-M3-review-02.md`. Work stops before M5. No stage, commit, push, deployment or private-fixture edits were performed.
 
 ## Completed behavior
 
-- M0–M1 parser/grouping/planner remain the sole implementation of product identity, selection, source deduplication, associations, paths and ordering. Added cooperative parser cancellation and diagnostic source identity only.
-- M2: existing HTTPS/443/exact CDN URL policy rechecked before HTTP; DNS resolved inside ConnectCallback, entire answer vetted, socket connected directly to a vetted IP. Original hostname/SNI and standard certificate validation retained. Proxy, cookies, redirects, automatic decompression and credentials disabled; HTTP/1.1 fixed to this TCP connection boundary.
-- Conservative special-purpose IPv4/IPv6 classification, including mapped IPv4, scoped addresses, CGNAT, metadata, NAT64, Teredo, 6to4, documentation/benchmarking/private/multicast ranges. Rebinding/mixed DNS answers cannot introduce an unvalidated connection.
-- Streaming unchanged JPEG/PNG/WebP bytes to private temporary files; matching media type/signature, content-derived extensions, byte lengths and SHA-256. Invalid, empty, short or mismatched contents fail. Signature checks are not full decoding or malware scanning.
-- Shared export deadline and concurrency-safe application response-body read budget, including failed attempts. Header-rejected bodies are not read; transport buffering is not counted. At most two complete downloads in flight and three attempts; bounded backoff/Retry-After. No retry for terminal HTTP errors such as 404, redirects, unsafe destinations, invalid contents or size limits.
-- M3: `export --input <csv> --output <zip> [--product-id <id> ...] [--overwrite]`. Async bounded CSV read, known limits before network, deduplicated download, ZIP images plus manifest/errors/README. Exact gallery and per-record variant associations, stable index gaps, no_image records, spreadsheet-safe quoted CSV, selected/global diagnostic scope and disambiguated source URLs.
-- Actual archive byte budget counts each successful product/source copy, not manifest rows. Additional documented 20 MiB uncompressed report budget prevents title/association amplification without reducing SPEC's 500 MiB image budget. All defaults and exit codes are in README.
-- Streamed ZIP in a unique sibling temporary file, publication after complete closure, explicit overwrite, race protection, old-file preservation and cleanup after failures/cancellation. Bounded 64 KiB metadata adapter avoids synchronous disk writes from .NET 10 ZIP entry disposal and propagates cancellation through finalization.
-- Safe CLI JSON distinguishes sources, processed/succeeded/failed sources, archived files and manifest associations/records. Exit codes: 0 completed, 4 partial/completed with cleanup warnings, 3 export failure, 130 cancellation, 2 CLI syntax. Import/no-image warnings remain visible without inventing image failures. Primary error and cleanup codes are separate, even without ZIP.
-- Architectural rationale: `docs/decisions/0001-safe-local-export.md`. SPEC, milestone order, AGENTS and original review were not rewritten. No dependency versions changed; test lockfile gained the existing CLI project reference.
+- `src/CatalogZip.Api`: ASP.NET Core Minimal APIs for session bootstrap, multipart CSV upload, URL-free preview, owned export admission/status/cancel/download/delete and import removal. CLI contracts and existing parser/planner/downloader/ZIP behavior remain in Core; the API uses a server-created plan snapshot through the shared export orchestration.
+- Fixed 24-hour anonymous sessions: cryptographic 256-bit cookie secret, hash persisted in SQLite, Secure/HttpOnly/SameSite=Lax/host-only cookie. Every mutation requires an existing session, configured HTTPS Origin and `X-CatalogZip-Request: 1` as specified in F08. Bootstrap retains the specified GET/204 exception; no separate secret CSRF body token. No HTTP security fallback, broad CORS or public storage.
+- SQLite/EF schema v1 and version gate; one private filesystem root, single-host lock, short serialized lifecycle operations. One transaction accepts the idempotency key/fingerprint, retains the import through an active job and stores a self-contained plan/queue row. No HTTP or packaging inside a transaction. Matching concurrent/terminal replays return the same 202/Location; changed payload is 409; deleted/expired replay is concealed 404.
+- Bounded persistent queue (five waiting plus one worker), one nonterminal job/session, session/IP/global start limits, import/session/read/lease capacity and conservative global disk reservations. Core limits are validated before admission and enforced during execution. Upload limits count actual CSV and multipart bytes, including unknown-length streams; raw CSV is never saved to disk.
+- Durable enqueue-time deadline, downloading/packaging phases, sampled source-result progress and honest final counters. Full/partial/zero-success outcomes, queued/running cancellation and host-stop cancellation. Delete immediately hides and requests cancellation; completion rechecks cancellation/deadline before making a result available.
+- Hour-long import/result retention, minute cleanup, seven-day content-free terminal metadata, expired-session removal. Atomic download-open/lease boundary; at most eight responses and five-minute transfer duration. Existing transfer can finish after delete/expiry; new transfers are blocked immediately. Success/failure/disconnect/timeout all release the lease. Active worker files are protected, filesystem failures retried, absent files tolerated, managed orphans retried during maintenance.
+- Startup fails interrupted downloading/packaging with JOB_INTERRUPTED, validates existing completed artifacts, preserves eligible queued work, removes managed partial/orphan files and clears process-local leases. Recovery is repeatable. Complete ZIP publication remains Core's closed-file rename; a partial file is never adopted as success.
+- README local HTTPS/configuration/storage instructions, full flow in `docs/API.md`, `docs/openapi.yaml`, rationale and operational constraints in `docs/decisions/0002-single-process-web-lifecycle.md`. SPEC/plan/AGENTS were not rewritten.
 
 ## Verification commands/results
 
-Review-fix final run: locked restore and build PASS (0 warnings/errors); `dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m2-m3-fixes-test-results` PASS (225 passed, 0 skipped); format verification and diff check PASS. No new live smoke or Unix test was run.
-
-Baseline executed: locked restore, build, tests and formatting all PASS; **73 tests**.
-
-Final executed checks from repository root:
+Executed from repository root, SDK 10.0.201 / runtime 10.0.5 on Windows:
 
 ```powershell
 dotnet restore CatalogZip.slnx --locked-mode
 dotnet build CatalogZip.slnx --no-restore
-dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m3-test-results
+dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m4-test-results
 dotnet format CatalogZip.slnx --verify-no-changes --no-restore
 git -c safe.directory=C:/Users/socik/Documents/catalogzip diff --check
 ```
 
-Results: restore PASS; build PASS with **0 warnings, 0 errors**; **212 tests passed, 0 failed, 0 skipped**; formatting PASS; whitespace check PASS. M2 was gated before starting M3 with a passing build, formatting and 164 tests. Final tests include subsequent regressions found during M3/self-review.
+Final results: locked restore PASS; build PASS (0 warnings/errors); **269 passed, 0 failed, 0 skipped: 225 Core/CLI + 44 API**; format verification PASS; whitespace check PASS. Final TRX files are in ignored `.artifacts/m4-test-results/`. No live CDN smoke was run for M4.
 
-Environment notes: Git needs a per-command safe.directory option for the sandbox user; global configuration was not changed. The sandbox Windows Schannel fails before TLS handshake with 0x8009030E; the full offline suite was run outside it using approved `dotnet test`, and the actual loopback TLS/SNI/untrusted-certificate test passes there. No public network is needed by tests. Adding the existing CLI test reference required `dotnet restore --force-evaluate`; the sandbox initially blocked NuGet audit, then the approved retry succeeded. Final locked restore passes. Temporary failing tests were corrected, including terminal response retry handling and synchronous ZIP metadata writes.
+Offline local HTTPS smoke PASS: `dotnet test tests/CatalogZip.Api.Tests --no-build --no-restore --filter Local_HTTPS_smoke_upload_preview_export_status_download_delete`. The same smoke runs in the full suite: real loopback Kestrel/TLS, session cookie, multipart upload, preview, durable enqueue/poll, controlled HTTP image adapter, actual SQLite/files, downloaded ZIP opened and inspected, then deletion. It trusts only its generated test certificate with hostname verification, without changing production source/TLS policy.
 
-### Offline end-to-end
-
-PASS: actual CSV parser/planner → controlled HTTP → temporary disk files → reopened ZIP. Verified entry names/order/counts, exact bytes and hashes, exact gallery/variant/source-record/SKU rows, shared source fetched once and copied to products, no-image mixed export, partial and total failure, formula/quotes/multiline cells, selection diagnostics, two blocked URLs on one record, unsafe/colliding/long handles, all local limits including product-copy and report amplification, output race/overwrite, cancellation/deadline during packaging and finalization, disk failure and no unfinished artifacts. CLI exit-code tests use the same export entry point with controlled transport; inspect/plan process regression tests remain offline.
-
-### Explicit live smoke test (one export)
-
-```powershell
-dotnet run --project tools/CatalogZip.Cli --no-build -- export --input tests/fixtures/private/products_export.csv --output .artifacts/private-export-m3.zip
-powershell -NoProfile -ExecutionPolicy Bypass -File .artifacts/verify-live.ps1
-```
-
-PASS: CLI exit 0, **18/18 successful sources, 18 JPEG image entries, 1,781,881 response/image bytes, 0 failed sources, no cleanup errors**. ZIP size **1,789,984 bytes**; **21 total entries**, **17 products**, **18 manifest image associations plus 1 no_image record**, and **1 warning row (NO_IMAGES)**. Opened the actual ZIP; all 18 image hashes/lengths/signatures, order against the existing plan, report/README counts, wax/complete/minimal acceptance cases, excluded source CSV and unchanged private-fixture digest were verified. No unfinished sibling archive remained.
-
-Live ran outside the sandbox because of the observed Schannel restriction, retaining all production CDN/IP/TLS checks. The local PowerShell verifier needed a one-process execution-policy exception; no persistent policy change. Private ZIP, verification script and sanitized aggregate evidence `.artifacts/live-smoke-summary.json` are ignored. No private URLs, titles, SKUs or CSV contents were copied here. The live result is historical, not a guarantee of future CDN availability.
-
-| Acceptance | Verified scope |
+| Acceptance / guarantee | Executed evidence |
 |---|---|
-| F05, local F07; A10–A11 | Controlled HTTP/time, actual stream accounting/retries/concurrency/cleanup, resolver-to-socket boundary, mixed/rebinding DNS, full IP exclusions, production handler defaults, actual TLS SNI and certificate rejection |
-| F06; A04–A05 | Exact no_image/gallery/variant report semantics and explicit row identity; no invented SKU-gallery assignments |
-| A06–A09 | Partial/total failures, one download/multiple product copies, safe stable paths and formula-safe reports |
-| A01–A04 live | 26 input records/17 products, 18 actual successful image sources, ordered acceptance products and no-image record |
-| A10 archive | Actual duplicated image bytes, planned entry limits, report expansion and failed-result cleanup |
-| Local cancellation part of A13 | Download/packaging/finalization cancellation, no incomplete published ZIP, earlier output retained |
-| A12 and remaining A13/F07–F09 web lifecycle | Outside M2–M3; not implemented or claimed verified |
+| F01/F04, existing A01–A05 | Core regression suite; HTTP upload/preview make zero image requests, invalid/oversized/unknown-length input, forged multipart |
+| F05–F07, A06–A11 | Existing 225 Core/CLI checks plus HTTP full/partial/all-failed exports and actual downloaded ZIP bytes/report entries |
+| A12, F08 | Separate sessions A/B cannot preview/status/download/cancel/delete/export foreign resources; secure cookie and Origin/header/session checks |
+| F07/F08 admission | Concurrent idempotent requests create/download once; terminal replay survives import deletion; conflict/deleted/expired replay; queue overflow creates no row/key; session/IP/global/admission/storage limits |
+| A13 work lifecycle | Queued/running cancel, concurrent cancel/completion, running delete, host stop, queue deadline, active import retention and expiry/enqueue race |
+| A13 file lifecycle | Access expiry before physical cleanup; HTTP response blocked while delete/cleanup runs; lease release on finish/failure/disconnect/timeout; lease capacity; Windows file-in-use retry and missing-file cleanup |
+| A13 restart | Repeated recovery, real SQLite reopen, queued execution after recovery, interrupted/overdue jobs, partial/orphan removal |
+
+NuGet dependency resolution was explicit and lockfiles retained. The original native SQLite 2.1.11 dependency failed audit; resolved bundle 3.0.5 supplies SQLite 3.53.4. TimeProvider.Testing resolved to 10.1.0 and was pinned. Audit remains enabled. Initial development checks exposed transport-error response handling and Windows ephemeral server-key issues; corrected and covered by the final passing checks. Real TLS tests require a normal user process because restricted Windows Schannel can fail before handshake; final full tests ran through the approved `dotnet test` escalation. Git uses a per-command safe.directory option, with no global Git configuration change.
 
 ## Known gaps/blockers
 
-Path preflight and publication are not atomic against concurrent filesystem changes. Windows symlink creation was denied by local privileges; Linux/macOS and their filesystem behavior were not tested. The byte counter measures application body reads, not transport buffering. No load/soak testing or full-size physical disk exhaustion test; abrupt process termination can leave artifacts.
+No current implementation blocker. Independent M4 review is outstanding. This remains a **local single-instance prototype**, without UI, hosting, public-beta isolation, load/soak tests, full-size physical disk exhaustion, abrupt-process-kill/power-loss durability testing or Linux/macOS execution. Restart tests reconstruct durable interrupted states and reopen the real database; they do not prove fsync/power-loss guarantees.
 
-This is a local prototype. No API, sessions/ownership, queue, SQLite, restart/expiry recovery, web rate limits, persistent/global disk quotas or public deployment isolation exists. These remain M4+; no production-ready claim. CSV input stays owned by the user and is not deleted. Reports/plans/ZIP contain private data and must remain private.
+The lifecycle gate and root lock apply to cooperating application code; the host account must own a private root. External filesystem/link/disk changes are outside its isolation. Storage admission reserves worst-case application work and counts actual usage; it is not an OS quota against other processes. SQLite/WAL deletion is logical, not guaranteed forensic erasure or backup removal. Local operator backups/log-provider retention must be addressed before M6. Schema v1 creation/version rejection is implemented; future schema upgrades require explicit transactional migrations before accepting a new version. The OpenAPI file is documentation; no Swagger UI is included.
+
+Reviewer focus: atomic admission/replay/import retention, cancellation versus completion, availability/open/delete lease boundary, cleanup retry/restart ordering, storage reservation accounting and narrow Core integration. Existing CLI filesystem/TLS limitations from ADR 0001 still apply.
 
 ## Next concrete action
 
-Independently review the M2–M3 fixes and their documented limitations. Do not begin M4 without a separate assignment.
+Independently review M4 against SPEC F07–F09 and A12–A13, using the API integration suite and local HTTPS flow. Address concrete review findings before a separately authorized M5 task. Do not deploy publicly from this milestone.

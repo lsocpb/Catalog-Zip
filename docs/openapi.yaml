@@ -1,0 +1,242 @@
+openapi: 3.1.0
+info:
+  title: CatalogZip local API
+  version: '1.0'
+  description: Same-origin HTTPS. Bootstrap first; all mutations require Origin and X-CatalogZip-Request. See API.md for lifecycle and codes.
+servers:
+  - url: https://localhost:7240
+security:
+  - session: []
+paths:
+  /api/session:
+    get:
+      operationId: bootstrapSession
+      security: []
+      responses:
+        '204':
+          description: Session established, no body. Cache-Control no-store. Secure HttpOnly SameSite=Lax host cookie.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/imports:
+    post:
+      operationId: uploadImport
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/CSRF' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              additionalProperties: false
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Parsed import; no image requests. Location identifies preview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/imports/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: previewImport
+      responses:
+        '200':
+          description: Owned unexpired/retained normalized catalogue, without source URLs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteImport
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/CSRF' }
+      responses:
+        '204': { description: Import removed; independent jobs retained. }
+        '409': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports:
+    post:
+      operationId: enqueueExport
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/CSRF' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [importId, productIds]
+              properties:
+                importId: { type: string }
+                productIds:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+      responses:
+        '202':
+          description: Accepted or matching replay, including terminal jobs. Expired/deleted replay is 404.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, statusUrl]
+                properties:
+                  jobId: { type: string }
+                  statusUrl: { type: string }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: exportStatus
+      responses:
+        '200':
+          description: Actual source counters; poll about every two seconds until terminal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteExport
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/CSRF' }
+      responses:
+        '204': { description: Immediately hidden; cancel active work and defer physical removal until worker/leases finish. Repeat owned delete is 204. }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports/{id}/cancel:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: cancelExport
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/CSRF' }
+      responses:
+        '204': { description: Cancellation requested, status retained. Terminal cancel is a no-op. }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports/{id}/download:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: downloadExport
+      responses:
+        '200':
+          description: Complete ZIP attachment. Bounded lease allows existing transfer after deletion/expiry, for at most five minutes.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-CatalogZip
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Exact configured HTTPS application origin; missing/null/foreign is 403.
+      schema: { type: string, example: 'https://localhost:7240' }
+    CSRF:
+      name: X-CatalogZip-Request
+      in: header
+      required: true
+      schema: { type: string, const: '1' }
+  responses:
+    Problem:
+      description: ProblemDetails with stable code. 400 invalid request/selection, 401 missing session, 403 CSRF, 404 concealed resource, 409 conflict, 413 input limit, 429 admission/lease limit, 500 internal failure. See API.md for codes.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+    Preview:
+      type: object
+      required: [importId, expiresAt, parsedRecordCount, isPartial, counts, products, diagnostics]
+      properties:
+        importId: { type: string }
+        expiresAt: { type: string, format: date-time }
+        parsedRecordCount: { type: integer }
+        isPartial: { type: boolean }
+        counts:
+          type: object
+          properties:
+            productCount: { type: integer }
+            galleryReferenceCount: { type: integer }
+            variantAssociationCount: { type: integer }
+            imageReferenceCount: { type: integer }
+            uniqueDownloadSourceCount: { type: integer }
+            noImageProductCount: { type: integer }
+        products:
+          type: array
+          items:
+            type: object
+            properties:
+              productId: { type: string }
+              handle: { type: string }
+              title: { type: [string, 'null'] }
+              skus: { type: array, items: { type: string } }
+              hasImages: { type: boolean }
+        diagnostics:
+          type: array
+          items:
+            type: object
+            properties:
+              severity: { type: string, enum: [warning, error] }
+              code: { type: string }
+              message: { type: string }
+              productId: { type: [string, 'null'] }
+              sourceRecord: { type: [integer, 'null'] }
+    Job:
+      type: object
+      required: [jobId, state, sourceCount, processed, succeeded, failed, receivedBytes, createdAt, deadline, expiresAt, downloadAvailable, cancelRequested]
+      properties:
+        jobId: { type: string }
+        state: { type: string, enum: [queued, downloading, packaging, completed, completed_with_errors, failed, cancelled] }
+        errorCode: { type: [string, 'null'] }
+        sourceCount: { type: integer }
+        processed: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        receivedBytes: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        cancelRequested: { type: boolean }
+        downloadAvailable: { type: boolean }
+        summary:
+          description: Safe terminal Core ExportResult, including outcome/errorCode, source and archive counts, receivedBytes, sourceErrorCounts and cleanupErrors; null before completion.
+          type: [object, 'null']

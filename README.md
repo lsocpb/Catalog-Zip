@@ -1,6 +1,6 @@
 # CatalogZip
 
-Local M0–M3 prototype: read a Shopify product CSV, inspect or plan its catalogue, download supported images safely and export a product-organized ZIP with reports. `inspect` and `plan` perform no HTTP or DNS requests. This is not a public beta. API, persistence, frontend and hosting remain outside this implementation.
+Local M0–M4 prototype: inspect a Shopify CSV and export product-organized image ZIPs through the CLI or an anonymous-session HTTPS API with SQLite, a bounded worker queue and private file lifecycle. `inspect`, `plan`, upload and preview perform no image HTTP/DNS requests. This is not a public beta. Frontend and hosting remain outside this implementation.
 
 ## Setup and checks
 
@@ -17,6 +17,34 @@ dotnet format CatalogZip.slnx --verify-no-changes --no-restore
 Dependencies are pinned in project files and `packages.lock.json`: CsvHelper 34.0.0, xUnit 2.9.3, Microsoft.NET.Test.Sdk 17.14.1, xunit.runner.visualstudio 3.1.4 and coverlet.collector 6.0.4. The SDK supplies the .NET analyzers; xUnit supplies its test analyzers. Nullable references and recommended .NET analysis are enabled, and warnings fail the build. Test-only style exceptions allow descriptive method names and inline expected arrays.
 
 `dotnet format CatalogZip.slnx --no-restore` applies formatting fixes. CSV fixtures retain their exact bytes through Git attributes.
+
+## Local HTTPS API (M4)
+
+From the repository root, after building:
+
+```powershell
+dotnet dev-certs https --trust
+$env:CatalogZip__Origin = 'https://localhost:7240'
+$env:CatalogZip__DataRoot = Join-Path (Get-Location) '.local/catalogzip'
+dotnet run --project src/CatalogZip.Api --no-build --no-launch-profile -- --urls https://localhost:7240
+```
+
+Trust the development certificate locally; do not disable TLS, cookie security or certificate validation. Listen only on localhost. `Origin` must be the exact HTTPS authority used by the client, without trailing slash. The API has no screens, no static file middleware and no CORS access. [API.md](docs/API.md) includes the complete cookie/upload/select/export/poll/download/delete flow and [OpenAPI](docs/openapi.yaml). Bootstrap `GET /api/session` before uploading; mutations require `Origin` and `X-CatalogZip-Request: 1`; exports also require a UUID `Idempotency-Key`. Reuse that key on retries.
+
+Configuration is under `CatalogZip` in ASP.NET configuration; use environment keys such as `CatalogZip__QueueCapacity=5`, `CatalogZip__StorageBudgetBytes=8589934592`, `CatalogZip__DownloadTimeout=00:05:00` and `CatalogZip__Export__MaximumDuration=00:10:00`. All Core limits below apply. Defaults: one worker, two concurrent downloads, five queued jobs globally, one active job/session, five starts/hour/session, twenty/IP/hour, sixty/global/hour, five imports/session, one hundred imports globally, one thousand sessions, eight download leases, two concurrent upload readers and 8 GiB managed storage. Limits are checked at startup and admission; storage reservations can reject before queue capacity is reached.
+
+The private root contains `metadata.sqlite` (WAL), `jobs/<generated-id>/result.zip`, temporary work and persisted Data Protection keys. It is ignored by Git and must be accessible only to the host account; on Windows retain private directory ACLs. Do not place it in `wwwroot`, share it, change its links, or edit its database while the host is running. One host can own a root at a time. Schema v1 is created automatically with a recorded `user_version`; unknown versions fail startup. Future upgrades require an explicit transactional migration, described in [ADR 0002](docs/decisions/0002-single-process-web-lifecycle.md).
+
+Sessions have a fixed 24-hour expiry. Imports last one hour (retained during active work); result access lasts one hour after completion. Cleanup runs every minute and retries transient errors. Content-free terminal metadata lasts seven days. DELETE immediately hides a job and cancels active work; ongoing downloads may finish within five minutes before their lease is released and files are removed. Cancellation can instead preserve status through `/cancel`. Restart fails interrupted active work, preserves eligible queued jobs and cleans managed orphans. No power-loss or resumable-export guarantee. Backups and forensic erasure of SQLite/WAL/free pages are outside automatic cleanup; keep local volumes/backups private.
+
+Offline HTTP/SQLite/storage tests include a real local Kestrel HTTPS smoke with controlled image sources:
+
+```powershell
+dotnet test tests/CatalogZip.Api.Tests --no-build --no-restore --filter Local_HTTPS_smoke_upload_preview_export_status_download_delete
+dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m4-test-results
+```
+
+No test requires the Internet or Shopify. On restricted Windows sandboxes Schannel may require running tests in a normal user process. Dependency lockfiles include EF SQLite and MVC testing 10.0.5, TimeProvider.Testing 10.1.0 and the audited native SQLite bundle 3.0.5. [STATUS](docs/STATUS.md) records actual checks and review readiness. No public deployment, M5 UI or independent M4 acceptance is claimed.
 
 ## CLI
 
@@ -135,4 +163,4 @@ Plans deliberately contain private catalogue fields and full source URLs for tra
 
 Export commands above perform live downloads and are opt-in; no acceptance test requires public networking. On restricted Windows sandboxes Schannel can fail before TLS handshake with `0x8009030E`; run the offline test suite in a normal user process to exercise its local TLS test. Do not disable certificate validation. Use fresh output names or explicitly request `--overwrite` when repeating examples.
 
-Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, archive reports and local export orchestration. CLI owns arguments, Ctrl+C and presentation. Tests cover these behaviors with controlled HTTP/time/storage seams, resolver-to-socket selection, an actual local TLS server and CLI processes. Core has no CLI, ASP.NET, SQLite or frontend dependency. See [docs/STATUS.md](docs/STATUS.md) for actual checks and live results. Work stops after M3; M4 requires a separate assignment.
+Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, reports and shared CLI/plan export orchestration. CLI owns arguments, Ctrl+C and presentation. API owns HTTP/session checks, SQLite lifecycle, private files, admission, worker and leases. Core has no CLI, ASP.NET, SQLite or frontend dependency. Tests cover controlled HTTP/time/storage, the resolver-to-socket boundary, actual TLS and CLI/API flows. See [docs/STATUS.md](docs/STATUS.md) for executed checks. Work stops at M4; M5 requires a separate assignment.

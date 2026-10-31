@@ -15,7 +15,7 @@ public sealed class ExportService
     public ExportService(ImageDownloader downloader, ExportLimits? limits = null, TimeProvider? timeProvider = null)
         : this(downloader, limits, timeProvider, () => Directory.CreateTempSubdirectory("catalogzip-")) { }
 
-    internal ExportService(ImageDownloader downloader, ExportLimits? limits, TimeProvider? timeProvider, Func<DirectoryInfo> createWorkspace,
+    public ExportService(ImageDownloader downloader, ExportLimits? limits, TimeProvider? timeProvider, Func<DirectoryInfo> createWorkspace,
         Func<string, Stream>? createArchiveOutput = null)
     {
         ArgumentNullException.ThrowIfNull(downloader);
@@ -27,10 +27,21 @@ public sealed class ExportService
         this.createArchiveOutput = createArchiveOutput ?? (path => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous));
     }
 
-    public async Task<ExportResult> ExportAsync(string inputPath, string outputPath, IEnumerable<string>? selectedProductIds = null,
+    public Task<ExportResult> ExportAsync(string inputPath, string outputPath, IEnumerable<string>? selectedProductIds = null,
         bool overwrite = false, CancellationToken cancellationToken = default)
+        => ExecuteAsync(inputPath, outputPath, selectedProductIds, overwrite, null, null, cancellationToken);
+
+    public Task<ExportResult> ExportPlanAsync(ExportPlan plan, string outputPath, Action<ExportProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
-        using var context = new ExportContext(limits, timeProvider, cancellationToken);
+        ArgumentNullException.ThrowIfNull(plan);
+        return ExecuteAsync(null, outputPath, null, false, plan, progress, cancellationToken);
+    }
+
+    private async Task<ExportResult> ExecuteAsync(string? inputPath, string outputPath, IEnumerable<string>? selectedProductIds,
+        bool overwrite, ExportPlan? snapshot, Action<ExportProgress>? progress, CancellationToken cancellationToken)
+    {
+        using var context = new ExportContext(limits, timeProvider, progress, cancellationToken);
         string? temporaryArchive = null;
         DirectoryInfo? workingDirectory = null;
         ExportPlan? plan = null;
@@ -42,7 +53,7 @@ public sealed class ExportService
         try
         {
             context.ThrowIfStopped();
-            var input = Path.GetFullPath(inputPath);
+            var input = inputPath is null ? null : Path.GetFullPath(inputPath);
             var output = Path.GetFullPath(outputPath);
             if (string.Equals(input, output, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             {
@@ -60,21 +71,23 @@ public sealed class ExportService
                 throw new ExportFailureException("IO_ERROR", "Output directory does not exist.");
             }
 
-            if (string.Equals(ResolvePath(input), ResolvePath(output), StringComparison.OrdinalIgnoreCase))
+            if (input is not null && string.Equals(ResolvePath(input), ResolvePath(output), StringComparison.OrdinalIgnoreCase))
             {
                 throw new ExportFailureException("INVALID_ARGUMENT", "Input and output paths must differ.");
             }
 
-            await using var inputFile = new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            Catalogue catalogue;
-            using (var csv = await ReadInputAsync(inputFile, context).ConfigureAwait(false))
+            await using var inputFile = input is null ? null : new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (snapshot is null)
             {
-                catalogue = CsvCatalogueReader.Read(csv, limits.MaximumRecords, context.Token);
+                using var csv = await ReadInputAsync(inputFile!, context).ConfigureAwait(false);
+                var catalogue = CsvCatalogueReader.Read(csv, limits.MaximumRecords, context.Token);
+                plan = ExportPlanner.Create(catalogue, selectedProductIds);
             }
-            plan = ExportPlanner.Create(catalogue, selectedProductIds);
+            else { plan = snapshot; }
             ValidatePlan(plan);
             context.ThrowIfStopped();
             workingDirectory = createWorkspace();
+            context.ReportProgress("downloading");
             var downloads = await downloader.DownloadAsync(plan.DownloadSources, workingDirectory.FullName, context).ConfigureAwait(false);
             var results = downloads.ToDictionary(result => result.SourceId, StringComparer.Ordinal);
             if (!downloads.Any(result => result.Succeeded))
@@ -82,6 +95,7 @@ public sealed class ExportService
                 throw new ExportFailureException("NO_IMAGES_DOWNLOADED", "No images were successfully downloaded.");
             }
 
+            context.ReportProgress("packaging");
             temporaryArchive = Path.Combine(outputDirectory, ".catalogzip-" + Guid.NewGuid().ToString("N") + ".tmp");
             await using (var target = createArchiveOutput(temporaryArchive))
             {
@@ -163,7 +177,7 @@ public sealed class ExportService
             plan?.IsPartialImport ?? false, context.ReceivedBytes, context.FailureCounts, context.CleanupErrors);
     }
 
-    private void ValidatePlan(ExportPlan plan)
+    public void ValidatePlan(ExportPlan plan)
     {
         if (plan.Products.Count > limits.MaximumProducts || plan.DownloadSources.Count > limits.MaximumSources
             || plan.Products.Sum(product => (long)product.Images.Count) > limits.MaximumArchiveImages)
