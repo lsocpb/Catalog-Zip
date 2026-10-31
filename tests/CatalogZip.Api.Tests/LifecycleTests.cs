@@ -90,7 +90,7 @@ public sealed class LifecycleTests
         Assert.False(File.Exists(app.Files.Archive(id)));
         using var delete = await client.DeleteAsync($"/api/exports/{id}");
         using var repeat = await client.DeleteAsync($"/api/exports/{id}");
-        Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, repeat.StatusCode);
     }
 
     [Fact]

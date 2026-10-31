@@ -18,13 +18,26 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
             { throw new ApiException(400, "INVALID_UPLOAD"); }
             var boundary = HeaderUtilities.RemoveQuotes(type.Boundary).Value;
             if (string.IsNullOrEmpty(boundary) || boundary.Length > 70) { throw new ApiException(400, "INVALID_UPLOAD"); }
+            using var csv = await ReadMultipartAsync(request, boundary);
+            return CsvCatalogueReader.Read(csv, options.Export.MaximumRecords, request.HttpContext.RequestAborted);
+        }
+        catch (CatalogueInputException ex) { throw new ApiException(ex.Code == "LIMIT_EXCEEDED" ? 413 : 400, ex.Code); }
+        finally { slots.Release(); }
+    }
+
+    // Only request-body/multipart IO is mapped to a client error. Parsing and
+    // persistence run outside this boundary; no filesystem write occurs here.
+    private async Task<MemoryStream> ReadMultipartAsync(HttpRequest request, string boundary)
+    {
+        var csv = new MemoryStream();
+        try
+        {
             using var body = new BoundedReadStream(request.Body, options.Export.MaximumInputBytes + 64 * 1024);
             var reader = new MultipartReader(boundary, body) { HeadersCountLimit = 8, HeadersLengthLimit = 8192 };
             var section = await reader.ReadNextSectionAsync(request.HttpContext.RequestAborted);
             if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
-                || !disposition.DispositionType.Equals("form-data") || HeaderUtilities.RemoveQuotes(disposition.Name).Value != "file")
+                || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase) || HeaderUtilities.RemoveQuotes(disposition.Name).Value != "file")
             { throw new ApiException(400, "INVALID_UPLOAD"); }
-            using var csv = new MemoryStream();
             var buffer = new byte[64 * 1024];
             while (true)
             {
@@ -37,11 +50,14 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
             // Drain epilogue as well: the envelope has its own actual-read budget.
             while (await body.ReadAsync(buffer, request.HttpContext.RequestAborted) != 0) { }
             csv.Position = 0;
-            return CsvCatalogueReader.Read(csv, options.Export.MaximumRecords, request.HttpContext.RequestAborted);
+            return csv;
         }
-        catch (CatalogueInputException ex) { throw new ApiException(ex.Code == "LIMIT_EXCEEDED" ? 413 : 400, ex.Code); }
-        catch (InvalidDataException) { throw new ApiException(400, "INVALID_UPLOAD"); }
-        finally { slots.Release(); }
+        catch (Exception exception) when ((exception is IOException or InvalidDataException) && !request.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            csv.Dispose();
+            throw new ApiException(400, "INVALID_UPLOAD");
+        }
+        catch { csv.Dispose(); throw; }
     }
 
     public void Dispose() => slots.Dispose();

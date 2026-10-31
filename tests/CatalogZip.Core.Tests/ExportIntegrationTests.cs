@@ -12,6 +12,18 @@ namespace CatalogZip.Core.Tests;
 
 public sealed class ExportIntegrationTests
 {
+    [Fact]
+    public async Task Null_input_path_has_explicit_argument_validation()
+    {
+        using var directory = new TestDirectory();
+        using var handler = new ResponseHandler((_, _) => Task.FromResult(Response(Png)));
+        using var client = Client(handler);
+        var exporter = new ExportService(new ImageDownloader(client), Limits);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(() => exporter.ExportAsync(null!, Path.Combine(directory.Path, "result.zip")));
+        Assert.Equal("inputPath", error.ParamName);
+        Assert.Equal(0, handler.Requests);
+        Assert.Empty(Directory.GetFiles(directory.Path));
+    }
     [WindowsFact]
     public async Task Windows_extended_alias_cannot_replace_input()
     {

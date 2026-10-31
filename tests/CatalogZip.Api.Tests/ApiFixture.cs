@@ -17,6 +17,7 @@ namespace CatalogZip.Api.Tests;
 
 public sealed class ApiFixture : WebApplicationFactory<Program>
 {
+    private PrivateFiles? ownedFiles;
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "catalogzip-api-tests-" + Guid.NewGuid().ToString("N"));
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero));
     public ControlledImages Images { get; } = new();
@@ -36,6 +37,8 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
         builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<PrivateFiles>();
+            services.AddSingleton(provider => ownedFiles = new PrivateFiles(provider.GetRequiredService<ApiOptions>(), provider.GetRequiredService<IWebHostEnvironment>()));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
             services.RemoveAll<HttpClient>();
@@ -103,10 +106,13 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
 
     public Task<List<JobRow>> JobsAsync() => Lifecycle.LockedAsync(db => db.Jobs.AsNoTracking().ToListAsync());
 
-    protected override void Dispose(bool disposing)
+    public override async ValueTask DisposeAsync()
     {
-        base.Dispose(disposing);
-        if (disposing && !KeepRoot && ExistingRoot is null && Directory.Exists(Root)) { Directory.Delete(Root, true); }
+        await base.DisposeAsync();
+        // Deferred minimal-host disposal can finish after WebApplicationFactory's
+        // host wrapper. Explicitly release this fixture's root lock before removal.
+        ownedFiles?.Dispose();
+        if (!KeepRoot && ExistingRoot is null && Directory.Exists(Root)) { Directory.Delete(Root, true); }
     }
 }
 

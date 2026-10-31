@@ -15,6 +15,8 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
     private readonly SemaphoreSlim gate = new(1);
     private readonly Dictionary<string, int> leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> running = new(StringComparer.Ordinal);
+    private bool initialized;
+    private long timestamp;
     public long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     public static string NewId() => Guid.NewGuid().ToString("N");
     public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -26,10 +28,28 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         await gate.WaitAsync();
         try
         {
+            // One time snapshot is the linearization point for this metadata operation.
+            timestamp = Now;
             await using var db = await factory.CreateDbContextAsync();
+            if (initialized) { await ResolveQueuedDeadlinesAsync(db); }
             return await action(db);
         }
         finally { gate.Release(); }
+    }
+
+    private async Task ResolveQueuedDeadlinesAsync(Metadata db)
+    {
+        var overdue = await db.Jobs.Where(j => j.State == "queued" && j.Deadline <= timestamp).ToListAsync();
+        foreach (var job in overdue) { Finish(job, "failed", "LIMIT_EXCEEDED", finishedAt: job.Deadline); }
+        if (overdue.Count != 0) { await db.SaveChangesAsync(); }
+    }
+
+    private static IQueryable<JobRow> ActiveJobs(Metadata db) => db.Jobs.Where(j => j.State == "queued" || j.State == "downloading" || j.State == "packaging");
+
+    private IQueryable<ImportRow> AvailableImports(Metadata db)
+    {
+        var active = ActiveJobs(db);
+        return db.Imports.Where(i => i.Expires > timestamp || active.Any(j => j.ImportId == i.Id));
     }
 
     public Task InitializeAsync() => LockedAsync(async db =>
@@ -51,10 +71,17 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
             Finish(job, job.CancelRequested ? "cancelled" : "failed", "JOB_INTERRUPTED");
         }
         await db.SaveChangesAsync();
-        var completed = await db.Jobs.Where(j => !j.Deleted && (j.State == "completed" || j.State == "completed_with_errors") && j.Expires > Now).ToListAsync();
+        var completed = await db.Jobs.Where(j => !j.Deleted && (j.State == "completed" || j.State == "completed_with_errors") && j.Expires > timestamp).ToListAsync();
         foreach (var job in completed.Where(j => !File.Exists(files.Archive(j.Id))))
         {
             Finish(job, "failed", "ARTIFACT_MISSING");
+        }
+        // Repair terminal summaries written by earlier M4 versions without
+        // changing their completion/expiry times or retaining catalogue content.
+        foreach (var job in await db.Jobs.Where(j => j.State != "queued" && j.State != "downloading" && j.State != "packaging").ToListAsync())
+        {
+            job.ReservedBytes = 0;
+            SetSummary(job);
         }
         var keep = completed.Where(j => j.State is "completed" or "completed_with_errors").Select(j => j.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var id in files.JobDirectories())
@@ -62,23 +89,55 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
             if (Guid.TryParseExact(id, "N", out _) && !keep.Contains(id)) { files.Remove(id); }
         }
         await db.SaveChangesAsync();
+        initialized = true;
         return true;
     });
 
-    public void Finish(JobRow job, string state, string? error)
+    public void Finish(JobRow job, string state, string? error, ExportResult? candidate = null, long? finishedAt = null)
     {
         job.State = state;
         job.ErrorCode = error;
-        job.Finished = Now;
-        job.Expires = Now + (long)options.ResultLifetime.TotalMilliseconds;
+        job.Finished = finishedAt ?? timestamp;
+        job.Expires = job.Finished + (long)options.ResultLifetime.TotalMilliseconds;
+        job.ReservedBytes = 0;
+        SetSummary(job, candidate);
+    }
+
+    private static void SetSummary(JobRow job, ExportResult? candidate = null)
+    {
+        var outcome = job.State switch
+        {
+            "completed" => ExportOutcome.Completed,
+            "completed_with_errors" => ExportOutcome.CompletedWithErrors,
+            "cancelled" => ExportOutcome.Cancelled,
+            _ => ExportOutcome.Failed,
+        };
+        var summary = candidate ?? (job.ResultJson is null ? null : Decode<ExportResult>(job.ResultJson))
+            ?? new ExportResult(outcome, job.ErrorCode, job.SourceCount, job.Processed, job.Succeeded, job.Processed - job.Succeeded,
+                0, 0, 0, false, job.ReceivedBytes, new Dictionary<string, int>(), []);
+        var success = outcome is ExportOutcome.Completed or ExportOutcome.CompletedWithErrors;
+        job.ResultJson = Encode(summary with
+        {
+            Outcome = outcome,
+            ErrorCode = job.ErrorCode,
+            SourceCount = job.SourceCount,
+            ProcessedSourceCount = job.Processed,
+            SuccessfulSourceCount = job.Succeeded,
+            FailedSourceCount = job.Processed - job.Succeeded,
+            ReceivedBytes = job.ReceivedBytes,
+            ArchiveImageCount = success ? summary.ArchiveImageCount : 0,
+            ManifestAssociationCount = success ? summary.ManifestAssociationCount : 0,
+            ManifestRecordCount = success ? summary.ManifestRecordCount : 0,
+        });
     }
 
     public Task<string> BootstrapAsync(string? token) => LockedAsync(async db =>
     {
-        if (token is { Length: 64 } && await db.Sessions.AnyAsync(s => s.Id == Hash(token) && s.Expires > Now)) { return token; }
+        if (token is { Length: 64 } && await db.Sessions.AnyAsync(s => s.Id == Hash(token) && s.Expires > timestamp)) { return token; }
+        await db.Sessions.Where(s => s.Expires <= timestamp).ExecuteDeleteAsync();
         if (await db.Sessions.CountAsync() >= options.MaxSessions) { throw new ApiException(429, "SESSION_LIMIT"); }
         var secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        db.Sessions.Add(new SessionRow { Id = Hash(secret), Expires = Now + (long)options.SessionLifetime.TotalMilliseconds });
+        db.Sessions.Add(new SessionRow { Id = Hash(secret), Expires = timestamp + (long)options.SessionLifetime.TotalMilliseconds });
         await db.SaveChangesAsync();
         return secret;
     });
@@ -87,18 +146,19 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
     {
         if (token is not { Length: 64 }) { throw new ApiException(401, "SESSION_REQUIRED"); }
         var hash = Hash(token);
-        if (!await db.Sessions.AnyAsync(s => s.Id == hash && s.Expires > Now)) { throw new ApiException(401, "SESSION_REQUIRED"); }
+        if (!await db.Sessions.AnyAsync(s => s.Id == hash && s.Expires > timestamp)) { throw new ApiException(401, "SESSION_REQUIRED"); }
         return hash;
     });
 
     public Task<ImportRow> AddImportAsync(string session, Catalogue catalogue) => LockedAsync(async db =>
     {
-        if (await db.Imports.CountAsync() >= options.MaxImports || await db.Imports.CountAsync(i => i.SessionId == session) >= options.ImportsPerSession)
+        var available = AvailableImports(db);
+        if (await available.CountAsync() >= options.MaxImports || await available.CountAsync(i => i.SessionId == session) >= options.ImportsPerSession)
         { throw new ApiException(429, "IMPORT_LIMIT"); }
         var json = Encode(catalogue);
-        var reserved = await db.Jobs.Where(j => j.State == "queued" || j.State == "downloading" || j.State == "packaging").SumAsync(j => j.ReservedBytes);
+        var reserved = await ActiveJobs(db).SumAsync(j => j.ReservedBytes);
         CheckStorage(reserved + Encoding.UTF8.GetByteCount(json) * 3L + 1024 * 1024);
-        var row = new ImportRow { Id = NewId(), SessionId = session, Created = Now, Expires = Now + (long)options.ImportLifetime.TotalMilliseconds, CatalogueJson = json };
+        var row = new ImportRow { Id = NewId(), SessionId = session, Created = timestamp, Expires = timestamp + (long)options.ImportLifetime.TotalMilliseconds, CatalogueJson = json };
         db.Imports.Add(row);
         await db.SaveChangesAsync();
         return row;
@@ -107,17 +167,16 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
     public Task<ImportRow> ImportAsync(string session, string id) => LockedAsync(db => OwnedImportAsync(db, session, id));
     private async Task<ImportRow> OwnedImportAsync(Metadata db, string session, string id)
     {
-        var row = await db.Imports.SingleOrDefaultAsync(i => i.Id == id && i.SessionId == session);
-        if (row is null || (row.Expires <= Now && !await db.Jobs.AnyAsync(j => j.ImportId == id && (j.State == "queued" || j.State == "downloading" || j.State == "packaging"))))
+        var row = await AvailableImports(db).SingleOrDefaultAsync(i => i.Id == id && i.SessionId == session);
+        if (row is null)
         { throw ApiException.Missing(); }
         return row;
     }
 
     public Task<bool> DeleteImportAsync(string session, string id) => LockedAsync(async db =>
     {
-        var row = await db.Imports.SingleOrDefaultAsync(i => i.Id == id && i.SessionId == session);
-        if (row is null) { throw ApiException.Missing(); }
-        if (await db.Jobs.AnyAsync(j => j.ImportId == id && (j.State == "queued" || j.State == "downloading" || j.State == "packaging")))
+        var row = await OwnedImportAsync(db, session, id);
+        if (await ActiveJobs(db).AnyAsync(j => j.ImportId == id))
         { throw new ApiException(409, "IMPORT_IN_USE"); }
         db.Imports.Remove(row);
         await db.SaveChangesAsync();
@@ -146,16 +205,16 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         catch (ArgumentException) { throw new ApiException(400, "INVALID_SELECTION"); }
         try { exporter.ValidatePlan(plan); }
         catch (ExportFailureException ex) { throw new ApiException(400, ex.Code); }
-        if (await db.Jobs.AnyAsync(j => j.SessionId == session && (j.State == "queued" || j.State == "downloading" || j.State == "packaging")))
+        if (await ActiveJobs(db).AnyAsync(j => j.SessionId == session))
         { throw new ApiException(409, "ACTIVE_JOB"); }
         if (await db.Jobs.CountAsync(j => j.State == "queued") >= options.QueueCapacity) { throw new ApiException(429, "QUEUE_FULL"); }
-        var hour = Now - (long)TimeSpan.FromHours(1).TotalMilliseconds;
+        var hour = timestamp - (long)TimeSpan.FromHours(1).TotalMilliseconds;
         if (await db.Jobs.CountAsync(j => j.Created > hour && j.SessionId == session) >= options.StartsPerSessionHour
             || await db.Jobs.CountAsync(j => j.Created > hour && j.IpHash == ip) >= options.StartsPerIpHour
             || await db.Jobs.CountAsync(j => j.Created > hour) >= options.StartsGlobalHour) { throw new ApiException(429, "RATE_LIMITED"); }
         var planJson = Encode(plan);
         var reservation = options.JobReservation + Encoding.UTF8.GetByteCount(planJson) * 3L;
-        CheckStorage(await db.Jobs.Where(j => j.State == "queued" || j.State == "downloading" || j.State == "packaging").SumAsync(j => j.ReservedBytes) + reservation);
+        CheckStorage(await ActiveJobs(db).SumAsync(j => j.ReservedBytes) + reservation);
         var job = new JobRow
         {
             Id = NewId(),
@@ -167,8 +226,8 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
             PlanJson = planJson,
             ReservedBytes = reservation,
             SourceCount = plan.DownloadSources.Count,
-            Created = Now,
-            Deadline = Now + (long)options.Export.MaximumDuration.TotalMilliseconds,
+            Created = timestamp,
+            Deadline = timestamp + (long)options.Export.MaximumDuration.TotalMilliseconds,
         };
         db.Jobs.Add(job);
         await db.SaveChangesAsync();
@@ -182,17 +241,17 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         { throw new ApiException(429, "STORAGE_LIMIT"); }
     }
 
-    public bool Unavailable(JobRow job) => job.Deleted || job.Expires <= Now;
-    private async Task<JobRow> OwnedJobAsync(Metadata db, string session, string id, bool allowDeleted = false)
+    public bool Unavailable(JobRow job) => job.Deleted || job.Expires <= timestamp;
+    private async Task<JobRow> OwnedJobAsync(Metadata db, string session, string id)
     {
         var job = await db.Jobs.SingleOrDefaultAsync(j => j.Id == id && j.SessionId == session);
-        if (job is null || (!allowDeleted && Unavailable(job))) { throw ApiException.Missing(); }
+        if (job is null || Unavailable(job)) { throw ApiException.Missing(); }
         return job;
     }
     public Task<JobRow> JobAsync(string session, string id) => LockedAsync(db => OwnedJobAsync(db, session, id));
     public Task<bool> CancelAsync(string session, string id, bool delete) => LockedAsync(async db =>
     {
-        var job = await OwnedJobAsync(db, session, id, allowDeleted: true);
+        var job = await OwnedJobAsync(db, session, id);
         if (delete) { job.Deleted = true; }
         if (job.Active)
         {
@@ -208,7 +267,6 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
     {
         foreach (var job in await db.Jobs.Where(j => j.State == "queued").OrderBy(j => j.Created).ThenBy(j => j.Id).ToListAsync())
         {
-            if (job.Deadline <= Now) { Finish(job, "failed", "LIMIT_EXCEEDED"); continue; }
             try { CheckStorage(options.JobReservation); }
             catch (ApiException) { Finish(job, "failed", "STORAGE_LIMIT"); continue; }
             job.State = "downloading";
@@ -234,25 +292,24 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         return true;
     });
 
-    public Task<bool> CompleteAsync(string id, ExportResult result, bool stopping) => LockedAsync(async db =>
+    public Task<ExportResult> CompleteAsync(string id, ExportResult result, bool stopping) => LockedAsync(async db =>
     {
         var job = await db.Jobs.SingleAsync(j => j.Id == id);
         running.Remove(id);
         job.Processed = result.ProcessedSourceCount;
         job.Succeeded = result.SuccessfulSourceCount;
         job.ReceivedBytes = result.ReceivedBytes;
-        job.ResultJson = Encode(result);
-        if (job.CancelRequested) { Finish(job, "cancelled", "JOB_INTERRUPTED"); }
-        else if (stopping) { Finish(job, "failed", "JOB_INTERRUPTED"); }
-        else if (job.Deadline <= Now) { Finish(job, "failed", "LIMIT_EXCEEDED"); }
+        if (job.CancelRequested) { Finish(job, "cancelled", "JOB_INTERRUPTED", result); }
+        else if (stopping) { Finish(job, "failed", "JOB_INTERRUPTED", result); }
+        else if (job.Deadline <= timestamp) { Finish(job, "failed", "LIMIT_EXCEEDED", result); }
         else
         {
             var state = result.Outcome switch { ExportOutcome.Completed => "completed", ExportOutcome.CompletedWithErrors => "completed_with_errors", _ => "failed" };
             if (state is "completed" or "completed_with_errors" && !File.Exists(files.Archive(id))) { state = "failed"; }
-            Finish(job, state, state == "failed" ? result.ErrorCode ?? "ARTIFACT_MISSING" : null);
+            Finish(job, state, state == "failed" ? result.ErrorCode ?? "ARTIFACT_MISSING" : null, result);
         }
         await db.SaveChangesAsync();
-        return true;
+        return Decode<ExportResult>(job.ResultJson!);
     });
 
     public Task<DownloadLease> OpenDownloadAsync(string session, string id) => LockedAsync(async db =>
@@ -281,7 +338,6 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
             if (Guid.TryParseExact(id, "N", out _) && !knownIds.Contains(id)) { files.Remove(id); }
         }
         foreach (var job in jobs.Where(j => !j.Active)) { files.CleanWorkingFiles(job.Id); }
-        foreach (var job in jobs.Where(j => j.State == "queued" && j.Deadline <= Now)) { Finish(job, "failed", "LIMIT_EXCEEDED"); }
         foreach (var job in jobs.Where(j => !j.Active && !j.Purged && (Unavailable(j) || j.State is "failed" or "cancelled")))
         {
             if (leases.ContainsKey(job.Id)) { continue; }
@@ -290,13 +346,13 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
             job.Purged = true;
         }
         var retained = jobs.Where(j => j.Active).Select(j => j.ImportId).ToHashSet(StringComparer.Ordinal);
-        foreach (var import in await db.Imports.Where(i => i.Expires <= Now).ToListAsync())
+        foreach (var import in await db.Imports.Where(i => i.Expires <= timestamp).ToListAsync())
         {
             if (!retained.Contains(import.Id)) { db.Imports.Remove(import); }
         }
-        var cutoff = Now - (long)options.MetadataLifetime.TotalMilliseconds;
+        var cutoff = timestamp - (long)options.MetadataLifetime.TotalMilliseconds;
         db.Jobs.RemoveRange(jobs.Where(j => !j.Active && j.Purged && j.Finished <= cutoff && !leases.ContainsKey(j.Id)));
-        db.Sessions.RemoveRange(await db.Sessions.Where(s => s.Expires <= Now).ToListAsync());
+        db.Sessions.RemoveRange(await db.Sessions.Where(s => s.Expires <= timestamp).ToListAsync());
         await db.SaveChangesAsync();
         return true;
     });

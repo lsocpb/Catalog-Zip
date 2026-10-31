@@ -6,12 +6,15 @@ public sealed class PrivateFiles : IDisposable
     private readonly FileStream instanceLock;
     public string Root { get; }
     public string DatabasePath => Path.Combine(Root, "metadata.sqlite");
+    // Deterministic test synchronization at the two filesystem race boundaries.
+    internal Action<string, bool>? BeforeScanEntry { get; set; }
 
     public PrivateFiles(ApiOptions options, IWebHostEnvironment environment)
     {
-        Root = Path.GetFullPath(options.DataRoot);
-        var publicRoot = Path.GetFullPath(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"));
-        if (Root.Equals(publicRoot, StringComparison.OrdinalIgnoreCase) || Root.StartsWith(publicRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.DataRoot));
+        var publicRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot")));
+        var publicPrefix = Path.EndsInDirectorySeparator(publicRoot) ? publicRoot : publicRoot + Path.DirectorySeparatorChar;
+        if (Root.Equals(publicRoot, StringComparison.OrdinalIgnoreCase) || Root.StartsWith(publicPrefix, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Storage must be private.");
         }
@@ -43,7 +46,44 @@ public sealed class PrivateFiles : IDisposable
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
     }
-    public long UsedBytes() => Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+    public long UsedBytes()
+    {
+        long total = 0;
+        var pending = new Stack<string>();
+        pending.Push(Root);
+        while (pending.TryPop(out var directory))
+        {
+            BeforeScanEntry?.Invoke(directory, true);
+            try
+            {
+                // Enumerate each directory independently: a disappearing work directory
+                // must not abandon the rest of the tree or discard bytes already counted.
+                foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    BeforeScanEntry?.Invoke(path, false);
+                    try
+                    {
+                        var attributes = File.GetAttributes(path);
+                        if ((attributes & FileAttributes.ReparsePoint) != 0) { throw new IOException("Unexpected storage link."); }
+                        if ((attributes & FileAttributes.Directory) != 0) { pending.Push(path); }
+                        else { total = checked(total + new FileInfo(path).Length); }
+                    }
+                    catch (FileNotFoundException) when (MayDisappear(path)) { }
+                    catch (DirectoryNotFoundException) when (MayDisappear(path)) { }
+                }
+            }
+            catch (FileNotFoundException) when (MayDisappear(directory)) { }
+            catch (DirectoryNotFoundException) when (MayDisappear(directory)) { }
+        }
+        return total;
+    }
+
+    private bool MayDisappear(string path)
+    {
+        var relative = Path.GetRelativePath(Path.Combine(Root, "jobs"), path);
+        var first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        return Guid.TryParseExact(first, "N", out _) || path == DatabasePath + "-wal" || path == DatabasePath + "-shm";
+    }
     public void CleanWorkingFiles(string id)
     {
         var directory = JobDirectory(id);

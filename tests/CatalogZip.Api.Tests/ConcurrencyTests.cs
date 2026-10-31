@@ -122,6 +122,8 @@ public sealed class ConcurrencyTests
         app.Clock.Advance(TimeSpan.FromSeconds(1));
         await app.Images.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var worker = app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<ExportWorker>().Single();
+        using var bootstrap = await client.GetAsync("/api/session");
+        var sessionCookie = Assert.Single(bootstrap.Headers.GetValues("Set-Cookie")).Split(';')[0];
         var root = app.Files.Root;
         await worker.StopAsync(CancellationToken.None);
         app.Dispose();
@@ -133,6 +135,16 @@ public sealed class ConcurrencyTests
             Assert.Equal("failed", job.State);
             Assert.Equal("JOB_INTERRUPTED", job.ErrorCode);
             Assert.False(File.Exists(restarted.Files.Archive(id)));
+            using var resumed = restarted.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+            resumed.DefaultRequestHeaders.Add("Cookie", sessionCookie);
+            var status = await resumed.GetFromJsonAsync<JsonElement>($"/api/exports/{id}");
+            Assert.Equal("failed", status.GetProperty("state").GetString());
+            Assert.Equal("JOB_INTERRUPTED", status.GetProperty("errorCode").GetString());
+            Assert.False(status.GetProperty("downloadAvailable").GetBoolean());
+            var summary = status.GetProperty("summary");
+            Assert.Equal("failed", summary.GetProperty("outcome").GetString());
+            Assert.Equal("JOB_INTERRUPTED", summary.GetProperty("errorCode").GetString());
+            Assert.Equal(0, summary.GetProperty("archiveImageCount").GetInt32());
         }
         finally { Directory.Delete(root, true); }
     }

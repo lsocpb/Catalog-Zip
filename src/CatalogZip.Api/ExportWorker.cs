@@ -51,7 +51,7 @@ public sealed class ExportWorker(Lifecycle lifecycle, PrivateFiles files, ApiOpt
                     latest?.SuccessfulSources ?? 0, (latest?.ProcessedSources ?? 0) - (latest?.SuccessfulSources ?? 0), 0, 0, 0, false,
                     latest?.ReceivedBytes ?? 0, new Dictionary<string, int>(), []);
             }
-            await lifecycle.CompleteAsync(job.Id, result, stoppingToken.IsCancellationRequested);
+            result = await lifecycle.CompleteAsync(job.Id, result, stoppingToken.IsCancellationRequested);
             await lifecycle.CleanupAsync();
             ApiLog.ExportFinished(logger, job.Id, result.Outcome, result.ProcessedSourceCount, result.SuccessfulSourceCount);
         }

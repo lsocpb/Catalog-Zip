@@ -29,7 +29,10 @@ public sealed class ExportService
 
     public Task<ExportResult> ExportAsync(string inputPath, string outputPath, IEnumerable<string>? selectedProductIds = null,
         bool overwrite = false, CancellationToken cancellationToken = default)
-        => ExecuteAsync(inputPath, outputPath, selectedProductIds, overwrite, null, null, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(inputPath);
+        return ExecuteAsync(inputPath, outputPath, selectedProductIds, overwrite, null, null, cancellationToken);
+    }
 
     public Task<ExportResult> ExportPlanAsync(ExportPlan plan, string outputPath, Action<ExportProgress>? progress = null,
         CancellationToken cancellationToken = default)

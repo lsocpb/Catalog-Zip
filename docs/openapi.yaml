@@ -120,7 +120,7 @@ paths:
         - { $ref: '#/components/parameters/Origin' }
         - { $ref: '#/components/parameters/CSRF' }
       responses:
-        '204': { description: Immediately hidden; cancel active work and defer physical removal until worker/leases finish. Repeat owned delete is 204. }
+        '204': { description: Immediately hidden; cancel active work and defer physical removal until worker/leases finish. Deleted/expired resources return 404 on subsequent requests. }
         default: { $ref: '#/components/responses/Problem' }
   /api/exports/{id}/cancel:
     parameters:
@@ -238,5 +238,5 @@ components:
         cancelRequested: { type: boolean }
         downloadAvailable: { type: boolean }
         summary:
-          description: Safe terminal Core ExportResult, including outcome/errorCode, source and archive counts, receivedBytes, sourceErrorCounts and cleanupErrors; null before completion.
+          description: Durable terminal result normalized to final state/errorCode, including source counts, receivedBytes, sourceErrorCounts and cleanupErrors. Failed/cancelled archive and manifest counts are zero; source counts describe work already performed. Null before completion.
           type: [object, 'null']
