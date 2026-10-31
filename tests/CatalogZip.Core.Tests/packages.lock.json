@@ -104,6 +104,12 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "catalogzip.cli": {
+        "type": "Project",
+        "dependencies": {
+          "CatalogZip.Core": "[1.0.0, )"
+        }
+      },
       "catalogzip.core": {
         "type": "Project",
         "dependencies": {

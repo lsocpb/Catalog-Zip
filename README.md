@@ -1,6 +1,6 @@
 # CatalogZip
 
-Local M0–M1 prototype: read a Shopify product CSV, inspect its catalogue and write a deterministic export plan. `inspect` and `plan` perform no HTTP or DNS requests. Downloading, content detection, ZIP creation, API and UI are later milestones. This is not a public beta.
+Local M0–M3 prototype: read a Shopify product CSV, inspect or plan its catalogue, download supported images safely and export a product-organized ZIP with reports. `inspect` and `plan` perform no HTTP or DNS requests. This is not a public beta. API, persistence, frontend and hosting remain outside this implementation.
 
 ## Setup and checks
 
@@ -24,6 +24,7 @@ Dependencies are pinned in project files and `packages.lock.json`: CsvHelper 34.
 New-Item -ItemType Directory -Force .artifacts | Out-Null
 dotnet run --project tools/CatalogZip.Cli --no-build -- inspect --input tests/fixtures/synthetic/variants.csv
 dotnet run --project tools/CatalogZip.Cli --no-build -- plan --input tests/fixtures/synthetic/variants.csv --output .artifacts/synthetic-plan.json
+dotnet run --project tools/CatalogZip.Cli --no-build -- export --input tests/fixtures/synthetic/variants.csv --output .artifacts/synthetic-export.zip
 ```
 
 `inspect` prints JSON with catalogue and selected counts, product IDs, handles, selection flags, image availability and diagnostics. It does not print source URLs, titles or SKUs. Counts distinguish deduplicated gallery references, explicit variant associations and unique source strings; the image-reference count is gallery references plus variant associations. Unique-source counts include malformed and blocked references. A policy-allowed source has passed local syntax checks only; its availability and contents are unknown.
@@ -36,7 +37,7 @@ $id = ($preview.products | Where-Object handle -eq beta).product_id
 dotnet run --project tools/CatalogZip.Cli --no-build -- plan --input tests/fixtures/synthetic/variants.csv --output .artifacts/beta-plan.json --product-id $id
 ```
 
-Plans contain only selected product outputs and sources, while catalogue totals and import diagnostics describe the full import. Source-policy errors describe the selected plan. `inspect` continues to show all products and marks which are selected. Explicit empty or unknown selections are rejected by Core. Planning a product without images remains useful for preview; the later export/enqueue milestone must reject selections without any permitted sources.
+Plans contain only selected product outputs and sources, while catalogue totals and import diagnostics describe the full import. Source-policy errors describe the selected plan. `inspect` continues to show all products and marks which are selected. Explicit empty or unknown selections are rejected by Core. Planning a product without images remains useful for preview; `export` rejects selections without any permitted sources before downloading. Archive reports include global import diagnostics and diagnostics for selected products only.
 
 `plan` writes UTF-8 JSON with schema version 1, counts, products, ordered images, explicit associations, deduplicated sources and structured diagnostics. Existing output files are refused, protecting the input too. Use a new output path for another run. Exit codes: `0` for a completed inspection/plan (which can contain warnings or blocked sources), `2` for invalid arguments/CSV/encoding/record limit/selection, `3` for file access errors. A skipped nonempty record without a handle sets `is_partial_import`; malformed CSV fails the whole import and writes no plan. Input error codes are `INVALID_CSV`, `UNSUPPORTED_ENCODING` (invalid UTF-8 or NUL characters) and `LIMIT_EXCEEDED` (parsed-record budget); CLI argument/selection and filesystem failures use `INVALID_ARGUMENT` and `IO_ERROR`.
 
@@ -56,7 +57,7 @@ This actual image fragment from the synthetic `alpha` plan shows how one planned
 }
 ```
 
-The complete image object also contains `source_id`, referring to one `download_sources` entry. JSON uses `null` for absent SKU, position and extension. No filename extension or archive success status is guessed from a URL. A later downloader will determine the extension from supported bytes and content type. Blocked/malformed sources keep their image indices; subsequent files keep their numbers.
+The complete image object also contains `source_id`, referring to one `download_sources` entry. JSON uses `null` for absent SKU, position and extension. No filename extension or archive success status is guessed in the plan. The downloader determines the final extension from supported bytes and content type. Blocked/malformed sources keep their image indices; subsequent files keep their numbers. Plans may contain diagnostic `source_url` fields; `inspect` explicitly omits these private fields.
 
 ## Input and planning rules
 
@@ -68,7 +69,53 @@ Positive gallery positions sort first, ties use first source record; unpositione
 
 Folders derive from handles, contain only ASCII letters/digits/hyphen/underscore, avoid Windows reserved names and stay within 80 characters including collision suffixes. Every colliding member receives a SHA-256 suffix. All catalogue products participate in collision resolution, even when only a subset is selected. Product and source IDs use full lowercase SHA-256 digests; they are deterministic local identities, not authorization tokens.
 
-The local URL policy requires HTTPS, port 443, exact host `cdn.shopify.com`, no credentials and no fragment. DNS, destination-IP checks, redirects and actual image validation belong to M2. Full BETA byte/selection/job limits are not implemented here; only the CSV record limit applies at this milestone.
+The URL policy requires HTTPS, port 443, exact host `cdn.shopify.com`, no credentials and no fragment. The downloader validates every address in the DNS answer at connection time, then connects directly to a vetted IP while retaining the original TLS hostname/SNI and normal certificate validation. Special-purpose, private, loopback, link-local, multicast, mapped-private and transition addresses are blocked. Proxy, cookies, redirects, automatic decompression and ambient credentials are disabled. JPEG, PNG and WebP require a matching media type and signature. This is not full image decoding or malware scanning.
+
+## Export results and limits
+
+```text
+export --input <csv> --output <zip> [--product-id <id> ...] [--overwrite]
+```
+
+All products are selected by default. The export streams each exact unique source URL once (up to three attempts for transient failures), preserving query parameters. Downloads use a unique private directory in the current user's temporary directory, with owner-only permissions on Unix. Partial attempt files and working files are removed on completion, failure or cancellation. Cleanup errors are reported as `CLEANUP_FAILED`, separately from the original error. The local user's temp/output directories must be private; this CLI does not provide web sessions or filesystem encryption.
+
+The ZIP contains `products/<folder>/<folder>_<index>.<extension>`, `manifest.csv`, `errors.csv` and `README.txt`. Source CSV is excluded. One source shared by products creates a file in each applicable folder. Explicit variant associations remain separate manifest rows; gallery images are not assigned to every SKU. Failed images leave index gaps. Selected products without images get `no_image` records in a mixed export.
+
+Manifest columns are `product_id, handle, title, sku, association_type, source_record, image_position, source_url, archive_path, status, error_code, bytes, sha256`. Error columns are `severity, code, product_id, source_record, source_url, message`. CSV is UTF-8 with proper quoting and CRLF record separators. Potential spreadsheet formulas, including after whitespace/control prefixes, receive a leading apostrophe; an existing leading apostrophe is also prefixed, making recovery unambiguous. This applies to all report cells. See the archive README for the exact rule. Private reports deliberately include full URLs; ordinary CLI summaries do not.
+
+ZIP image payloads are copied asynchronously from working files. A bounded 64 KiB buffer handles synchronous ZIP metadata writes in the .NET 10 library. The archive is written to `.catalogzip-<random>.tmp` beside the target, closed and then renamed into place. Existing output is refused by default, including a file created during export. `--overwrite` explicitly permits replacement after successful packaging. Failure/cancellation preserves an earlier file and removes the unfinished result. Input and output must differ. Press Ctrl+C for cooperative cancellation; abrupt process termination cannot guarantee cleanup (restart recovery is outside M3).
+
+| Limit | Export default |
+|---|---:|
+| CSV input | 5 MiB |
+| Parsed data records | 10,000 |
+| Selected products | 100 |
+| Unique selected URL strings, including blocked sources | 500 |
+| Planned product/image archive entries, including blocked indices | 1,000 |
+| Response body per attempt | 20 MiB |
+| Actual response bytes across the job, including errors/retries | 250 MiB |
+| Uncompressed archived image bytes, counting product copies | 500 MiB |
+| Uncompressed reports combined (additional local expansion guard) | 20 MiB |
+| Whole export duration, including parsing/retries/packaging | 10 minutes |
+| Individual request/body attempt | 30 seconds |
+| Concurrent downloads | 2 |
+| Total attempts per source | 3 |
+
+Limits are configurable through Core's `ExportLimits` for embedding and small deterministic tests; the CLI uses the defaults. `inspect`/`plan` retain their existing record limit and offline behavior. Actual stream reads enforce byte limits even when Content-Length is absent or incorrect; a read that crosses a limit is counted before cancellation, with at most one 64 KiB read per active download in flight. Image size violation is a per-source failure; aggregate/deadline/archive budget violations fail the whole export. The archive image budget excludes reports and does not multiply files by manifest association count.
+
+Retry covers transport errors, per-attempt timeout, 429 and 500/502/503/504. Backoff starts at 250 ms and doubles; Retry-After dates/deltas are honored up to 10 seconds, always within the job deadline. There is no retry for 404, blocked destinations, invalid image contents or exceeded limits.
+
+The separate report limit is an additional local resource guard: repeating long titles or URLs across many association rows must not create enormous CSV reports from a small input. It counts actual UTF-8 bytes of all three reports before compression and fails with `LIMIT_EXCEEDED`. It does not consume or reduce the SPEC image-byte budget.
+
+| Export exit code | Meaning |
+|---|---|
+| `0` | All sources downloaded; ZIP published. Import/no-image warnings can still be present. |
+| `4` | Partial success with ZIP, or a completed archive with cleanup warnings. |
+| `3` | Export failed; no new ZIP published. Includes invalid CSV/selection, no exportable/successful source, I/O, aggregate budget or deadline. |
+| `130` | Cancelled; no new ZIP published. |
+| `2` | CLI argument syntax error, before starting export. |
+
+The JSON summary distinguishes `source_count`, `processed_source_count`, `successful_source_count`, `failed_source_count`, `archive_image_count`, `manifest_association_count` and `manifest_record_count` (associations plus `no_image` rows). On a fatal interruption, processed counts include only sources with terminal results; in-flight/unstarted sources are not labelled failed. `received_bytes` includes unsuccessful traffic. `is_partial_import` reveals skipped input records. `source_error_counts`, a job `error_code` and `cleanup_errors` remain available even without ZIP. No successes means `NO_IMAGES_DOWNLOADED`; no permitted selected sources means `NO_EXPORTABLE_IMAGES`. Other added codes are `OUTPUT_EXISTS`, `INVALID_ARCHIVE_PATH` and `CLEANUP_FAILED`; download/report codes follow SPEC F06. No full URLs, titles, SKUs or raw exception messages appear in export summaries.
 
 ## Fixtures and privacy
 
@@ -79,8 +126,11 @@ Place the optional real export, unchanged, at `tests/fixtures/private/products_e
 ```powershell
 dotnet run --project tools/CatalogZip.Cli --no-build -- inspect --input tests/fixtures/private/products_export.csv
 dotnet run --project tools/CatalogZip.Cli --no-build -- plan --input tests/fixtures/private/products_export.csv --output .artifacts/private-plan.json
+dotnet run --project tools/CatalogZip.Cli --no-build -- export --input tests/fixtures/private/products_export.csv --output .artifacts/private-export.zip
 ```
 
 Plans deliberately contain private catalogue fields and full source URLs for traceability. Keep them under ignored `.artifacts/` or another private location; do not publish them or paste them into shared logs. Local fixture evidence is stored in ignored `tests/fixtures/private/fixture-summary.json`. Raw CSV content is never copied into project documentation.
 
-Module boundaries: `src/CatalogZip.Core` owns CSV interpretation, catalogue grouping and export planning; `tools/CatalogZip.Cli` owns arguments and presentation; `tests/CatalogZip.Core.Tests` verifies business behavior and CLI outcomes. Core has no CLI, HTTP, ASP.NET, database or frontend dependency. See [docs/STATUS.md](docs/STATUS.md) for executed checks and [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for the next milestone, M2. Work in this task stops after M1.
+Export commands above perform live downloads and are opt-in; no acceptance test requires public networking. On restricted Windows sandboxes Schannel can fail before TLS handshake with `0x8009030E`; run the offline test suite in a normal user process to exercise its local TLS test. Do not disable certificate validation. Use fresh output names or explicitly request `--overwrite` when repeating examples.
+
+Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, archive reports and local export orchestration. CLI owns arguments, Ctrl+C and presentation. Tests cover these behaviors with controlled HTTP/time/storage seams, resolver-to-socket selection, an actual local TLS server and CLI processes. Core has no CLI, ASP.NET, SQLite or frontend dependency. See [docs/STATUS.md](docs/STATUS.md) for actual checks and live results. Work stops after M3; M4 requires a separate assignment.

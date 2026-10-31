@@ -11,7 +11,8 @@ public sealed record Diagnostic(
     string Code,
     string Message,
     string? ProductId = null,
-    int? SourceRecord = null);
+    int? SourceRecord = null,
+    string? SourceUrl = null);
 
 public sealed record GalleryImage(string Url, int SourceRecord, int? Position);
 

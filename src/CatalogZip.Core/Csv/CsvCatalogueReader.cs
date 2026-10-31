@@ -5,18 +5,19 @@ namespace CatalogZip.Core.Csv;
 
 public static class CsvCatalogueReader
 {
-    public static Catalogue Read(Stream input, int maximumRecords = 10_000)
+    public static Catalogue Read(Stream input, int maximumRecords = 10_000, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         // Disable BOM-based encoding detection: UTF-16/32 must not be silently accepted.
         using var reader = new StreamReader(input, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-        return Read(reader, maximumRecords);
+        return Read(reader, maximumRecords, cancellationToken);
     }
 
-    public static Catalogue Read(TextReader input, int maximumRecords = 10_000)
+    public static Catalogue Read(TextReader input, int maximumRecords = 10_000, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumRecords);
+        cancellationToken.ThrowIfCancellationRequested();
         var configuration = new CsvReaderOptions
         {
             HasHeader = false,
@@ -41,6 +42,7 @@ public static class CsvCatalogueReader
             var rows = new List<CsvProductRow>();
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 attemptedRecord = recordNumber + 1;
                 if (!parser.Read())
                 {

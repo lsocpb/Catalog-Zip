@@ -6,6 +6,24 @@ namespace CatalogZip.Core.Tests;
 public sealed class CliTests
 {
     [Fact]
+    public async Task Inspect_omits_private_URL_metadata_from_source_diagnostics_and_export_rejects_empty_selection_offline()
+    {
+        using var directory = new TestDirectory();
+        var input = Path.Combine(directory.Path, "input.csv");
+        await File.WriteAllTextAsync(input, "Handle,Title,Image Src\na,private title,http://example.test/secret?token=private");
+        var preview = await Run("inspect", "--input", input);
+        Assert.Equal(0, preview.ExitCode);
+        Assert.DoesNotContain("http://", preview.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", preview.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("source_url", preview.Output, StringComparison.Ordinal);
+        var export = await Run("export", "--input", input, "--output", Path.Combine(directory.Path, "output.zip"));
+        Assert.Equal(3, export.ExitCode);
+        using var summary = JsonDocument.Parse(export.Output);
+        Assert.Equal("NO_EXPORTABLE_IMAGES", summary.RootElement.GetProperty("error_code").GetString());
+        Assert.Equal(new[] { input }, Directory.GetFiles(directory.Path));
+    }
+
+    [Fact]
     public async Task Inspect_lists_all_products_marks_selection_and_does_not_print_source_urls()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "variants.csv");

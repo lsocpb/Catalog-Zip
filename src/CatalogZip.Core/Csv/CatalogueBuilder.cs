@@ -66,7 +66,7 @@ internal static class CatalogueBuilder
 
         if (position is not null && existing.Position is not null && position != existing.Position)
         {
-            diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, "CONFLICTING_IMAGE_POSITION", "Repeated gallery URL has conflicting positions; the smallest valid position is retained.", productId, row.SourceRecord));
+            diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, "CONFLICTING_IMAGE_POSITION", "Repeated gallery URL has conflicting positions; the smallest valid position is retained.", productId, row.SourceRecord, row.ImageUrl));
         }
 
         gallery[row.ImageUrl] = existing with { Position = MinimumPosition(existing.Position, position) };
@@ -82,7 +82,7 @@ internal static class CatalogueBuilder
         }
 
         var code = row.Position is null ? "MISSING_IMAGE_POSITION" : "INVALID_IMAGE_POSITION";
-        diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, code, "Gallery image needs a positive integer position; ordered after positioned images.", productId, row.SourceRecord));
+        diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, code, "Gallery image needs a positive integer position; ordered after positioned images.", productId, row.SourceRecord, row.ImageUrl));
         return null;
     }
 }

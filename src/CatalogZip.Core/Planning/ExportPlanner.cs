@@ -39,7 +39,7 @@ public static class ExportPlanner
             {
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, source.ErrorCode,
                     source.ErrorCode == "INVALID_IMAGE_URL" ? "Image reference is not a valid absolute URL." : "Image source requires HTTPS, port 443, host cdn.shopify.com, no credentials and no fragment.",
-                    product.Id, associations.Min(association => association.SourceRecord)));
+                    product.Id, associations.Min(association => association.SourceRecord), url));
             }
 
             var index = images.Count + 1;
