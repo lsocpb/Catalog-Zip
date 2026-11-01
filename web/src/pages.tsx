@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, LockKeyhole } from "lucide-react";
-import { ArchivePreview, PrimaryLink } from "./components";
+import { ArchiveShowcase, Disclosure, PrimaryLink } from "./components";
 
 const faqs = [
     [
@@ -39,7 +39,7 @@ export function Landing() {
                         No Shopify login or app installation required.
                     </p>
                 </div>
-                <ArchivePreview />
+                <ArchiveShowcase />
             </section>
             <section className="white-section" id="how-it-works">
                 <div className="container">
@@ -121,10 +121,13 @@ export function Landing() {
                 <div className="faq">
                     <h2>Frequently asked questions</h2>
                     {faqs.map(([question, answer], i) => (
-                        <details key={question} open={i === 0}>
-                            <summary>{question}</summary>
+                        <Disclosure
+                            key={question}
+                            title={question}
+                            open={i === 0}
+                        >
                             <p>{answer}</p>
-                        </details>
+                        </Disclosure>
                     ))}
                     <Link to="/help">
                         More answers in Help <ArrowRight size={15} />

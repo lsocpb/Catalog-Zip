@@ -5,7 +5,7 @@ colors:
     canvas: "#f5f5f7"
     surface: "#fff"
     ink: "#1d1d1f"
-    muted: "#62636b"
+    muted: "#646464"
     blue: "#0069df"
     blue-hover: "#0059bf"
     border: "#dfe2e9"
@@ -20,7 +20,7 @@ colors:
 typography:
     display:
         fontFamily: '"Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
-        fontSize: "clamp(2.5rem, 4.4vw, 3.75rem)"
+        fontSize: "clamp(2.5rem, 4.6vw, 4rem)"
         fontWeight: 600
         lineHeight: 1.08
         letterSpacing: "-0.035em"
@@ -49,7 +49,7 @@ typography:
         fontWeight: 400
         lineHeight: 1.6
     label:
-        fontSize: "0.875rem"
+        fontSize: "0.9375rem"
         fontWeight: 500
         lineHeight: 1.5
     small:
@@ -111,7 +111,7 @@ components:
     archive:
         backgroundColor: "{colors.surface}"
         rounded: "{rounded.surface}"
-        padding: "0 20px"
+        padding: "0"
 ---
 
 # Design System: Framepack
@@ -122,7 +122,7 @@ components:
 
 A calm, precise system makes the export mechanism visible through a light archive, clear hierarchy and restrained blue actions. White framed surfaces sit on a cool neutral canvas; graphite text and fine borders carry most of the structure.
 
-The authority is the latest local Stitch landing, upload and review references together with the explicit M5 brief, reconciled with the shipped source. The archive remains light, including on review. Preserve this established world when extending it. Route composition and visitor modes live in the [surface briefs](.impeccable/surfaces/), rather than becoming product-wide visual requirements.
+The authority is the explicit M5 refinement brief, informed by the existing light Stitch world and verified in the browser. The archive remains light; the landing now leads with illustrative product photography rather than a technical tree. Preserve the established identity when extending it. Route composition and visitor modes live in the surface briefs rather than becoming product-wide requirements.
 
 **Key Characteristics:**
 
@@ -166,13 +166,13 @@ Inter provides one consistent voice from headings to controls. Headings balance 
 - **Headline:** fluid application heading, with semibold weight and balanced wrapping.
 - **Section / Title:** section headings and compact subheadings. Help section headings use `1.5rem`; upload and empty-state headings use `1.25rem`.
 - **Lead / Body:** introductory and continuous reading. Lead falls to body size on narrow screens. Help article measure is at most `70ch`.
-- **Label / Small:** action labels and supporting metadata. Additional compact metadata uses `0.8125rem`; archive text uses `0.75rem` on desktop and `0.6875rem` on narrow screens.
+- **Label / Small:** primary button labels use 15px; supporting text and product handles use 14px. Product titles use 16px. Archive photo captions and paths have compact secondary roles; detailed example paths use 14px. Disclosure headers use 15–16px.
 
 **The Technical Mono Rule.** Use monospace to clarify technical strings; keep navigation, prose and ordinary control labels in Inter.
 
 ## Layout
 
-The reused spacing rhythm is recorded in frontmatter. Container maxima are `1120px` for general pages, `1040px` for the exporter and `720px` for narrow upload and job content. General containers leave `32px` on each side on wide screens and `20px` on narrow screens; narrow containers use `24px` per side before the narrow override.
+The reused spacing rhythm is recorded in frontmatter. Container maxima are `1200px` for general pages, `1160px` for review, `720px` for upload and `760px` for jobs/results. General containers leave at least `32px` on each side on wide screens and `20px` on narrow screens. Review has ten products per page. Its action row stays in normal flow above the list; no sticky element covers rows or keyboard focus.
 
 At `1000px`, gaps reduce and the toolbar wraps. At `760px`, major columns stack, export progress gets its own header row, search gets a full row and product rows become stacked content. Long titles, handles and diagnostics wrap. Footer and review actions remain in document flow.
 
@@ -200,7 +200,7 @@ Borders are predominantly one pixel. Lucide SVG strokes use `1.75`, with recurri
 
 ### Buttons
 
-Primary actions are blue with white text; secondary actions are white and bordered; destructive confirmation uses the error color. Standard controls have `46px` minimum height. Compact buttons use the source's `40px` minimum height and `8px 14px` padding.
+Primary actions are blue with white text; secondary actions are white and bordered; destructive confirmation uses the error color. Standard controls have `48px` minimum height; compact buttons have `44px` minimum height and `8px 14px` padding. Checkboxes are 20px inside labelled hit areas.
 
 Primary hover deepens blue; secondary hover changes its neutral fill; disabled buttons reduce opacity to `0.55`. Destructive buttons retain their red hover fill. Unfilled blue text buttons underline on hover.
 
@@ -222,7 +222,11 @@ Tags are compact bordered canvas labels. EXAMPLE identifies illustrative archive
 
 ### Signature Archive
 
-The white framed ZIP example has a compact title bar, three decorative colored dots, an EXAMPLE tag, light inner tree, aligned filenames and fine connectors. Folder icons are blue; file icons are muted. Its caption is "Product folders. Traceable files." Keep the inner tree light even when a reference shows a dark review tree. Live catalogue content must not imply an exact plan the API does not expose.
+The landing's white framed ZIP example has a compact title bar, three decorative dots, an EXAMPLE tag and three locally served product photos connected to folder labels. A shared disclosure holds the compact example tree as secondary information. Folder icons are blue; files are neutral. Review uses one compact tree directly in its disclosure, without another card or merchant-specific example names. Actual results expose their archive image count and guaranteed report categories, with source counters in details. Never imply an exact output plan the API does not expose.
+
+### Disclosures
+
+Use the shared native details/summary component for FAQ, upload explanations, catalogue/selection notes, example structure and export details. The entire 15–16px header is interactive, with an aligned chevron, optional count, separator, predictable inset and visible focus. Enter/Space retain native behavior. Secondary data stays folded by default.
 
 ### Focus, Motion and Confirmation
 

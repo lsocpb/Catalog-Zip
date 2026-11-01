@@ -8,13 +8,22 @@ import {
     Download,
     FileText,
     FolderUp,
+    Folder,
+    FolderArchive,
+    Info,
     LoaderCircle,
     Search,
     Trash2,
 } from "lucide-react";
 import * as api from "./api";
 import type { Attempt, Job, Preview } from "./api";
-import { ArchivePreview, Checkbox, Dialog, Notice } from "./components";
+import {
+    ArchivePreview,
+    Checkbox,
+    Dialog,
+    Disclosure,
+    Notice,
+} from "./components";
 import { readStored, store } from "./storage";
 
 function remember(path: string | null) {
@@ -168,7 +177,7 @@ function Upload() {
                     {busy ? "Processing CSV…" : "Choose CSV"}
                 </button>
                 <p id="upload-limits" className="quiet">
-                    UTF-8 CSV · Up to 5 MiB · 10,000 records
+                    UTF-8 CSV · Up to 5 MiB
                 </p>
             </div>
             {error && (
@@ -181,9 +190,19 @@ function Upload() {
                     How to export a CSV from Shopify <ArrowRight size={15} />
                 </Link>
                 <p>Processed on the server. No Shopify login required.</p>
-                <Link className="quiet" to="/help#privacy">
-                    Temporary storage & deletion
-                </Link>
+                <Disclosure
+                    title="File limits & privacy"
+                    className="upload-explanation"
+                >
+                    <p>
+                        Up to 10,000 records. Your CSV is discarded after
+                        parsing; the normalized import lasts one hour, with
+                        retention during active work.
+                    </p>
+                    <Link to="/help#privacy">
+                        Storage, deletion & all limits
+                    </Link>
+                </Disclosure>
             </div>
         </div>
     );
@@ -330,9 +349,13 @@ function Review({ id }: { id: string }) {
             .toLowerCase()
             .includes(query.toLowerCase()),
     );
-    const pages = Math.max(1, Math.ceil(filtered.length / 20));
+    const pageSize = 10;
+    const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
     const currentPage = Math.min(page, pages - 1);
-    const shown = filtered.slice(currentPage * 20, currentPage * 20 + 20);
+    const shown = filtered.slice(
+        currentPage * pageSize,
+        (currentPage + 1) * pageSize,
+    );
     const selectedWithImages = preview.products.filter(
         (p) => p.hasImages && selected.has(p.productId),
     ).length;
@@ -354,10 +377,10 @@ function Review({ id }: { id: string }) {
                     {preview.counts.productCount}{" "}
                     {preview.counts.productCount === 1 ? "product" : "products"}{" "}
                     <span>·</span> {preview.counts.uniqueDownloadSourceCount}{" "}
-                    unique image{" "}
+                    image{" "}
                     {preview.counts.uniqueDownloadSourceCount === 1
-                        ? "URL"
-                        : "URLs"}{" "}
+                        ? "source"
+                        : "sources"}{" "}
                     <span>·</span> {preview.counts.noImageProductCount} without
                     images
                 </div>
@@ -369,34 +392,51 @@ function Review({ id }: { id: string }) {
                     {busy === "replace" ? "Replacing…" : "Replace file"}
                 </button>
             </section>
-            <p className="quiet catalogue-counts">
-                {preview.parsedRecordCount} parsed records ·{" "}
-                {preview.counts.imageReferenceCount} image references (
-                {preview.counts.galleryReferenceCount} gallery,{" "}
-                {preview.counts.variantAssociationCount} variant associations)
-            </p>
+            <Disclosure
+                title="Catalogue notes"
+                count={preview.diagnostics.length}
+                className="diagnostics panel"
+            >
+                <p className="quiet catalogue-counts">
+                    {preview.parsedRecordCount} parsed records ·{" "}
+                    {preview.counts.imageReferenceCount} image references (
+                    {preview.counts.galleryReferenceCount} gallery,{" "}
+                    {preview.counts.variantAssociationCount} variant
+                    associations)
+                </p>
+                <p className="quiet">
+                    Image links are checked during export. Products without
+                    images can be included for a no-image entry in the manifest.
+                </p>
+                <ul>
+                    {preview.products
+                        .filter((p) => p.skus.length > 0)
+                        .map((p) => (
+                            <li key={p.productId}>
+                                <strong>{p.title || p.handle}</strong>
+                                <span className="quiet">
+                                    {" "}
+                                    · SKUs: {p.skus.join(", ")}
+                                </span>
+                            </li>
+                        ))}
+                </ul>
+                <ul>
+                    {preview.diagnostics.map((d, i) => (
+                        <li key={i}>
+                            <code>{d.code}</code> {d.message}
+                            {d.sourceRecord
+                                ? ` · Record ${d.sourceRecord}`
+                                : ""}
+                        </li>
+                    ))}
+                </ul>
+            </Disclosure>
             {preview.isPartial && (
                 <Notice>
                     Some records were skipped. Review the catalogue notes before
                     continuing.
                 </Notice>
-            )}
-            {preview.diagnostics.length > 0 && (
-                <details className="diagnostics panel">
-                    <summary>
-                        {preview.diagnostics.length} catalogue notes
-                    </summary>
-                    <ul>
-                        {preview.diagnostics.map((d, i) => (
-                            <li key={i}>
-                                <code>{d.code}</code> {d.message}
-                                {d.sourceRecord
-                                    ? ` · Record ${d.sourceRecord}`
-                                    : ""}
-                            </li>
-                        ))}
-                    </ul>
-                </details>
             )}
             {error && <Notice error>{error}</Notice>}
             {attempt && (
@@ -405,6 +445,50 @@ function Review({ id }: { id: string }) {
                     same selection to recover its result safely.
                 </Notice>
             )}
+            <div className="review-actions">
+                <button
+                    className="button"
+                    disabled={!!busy || !!attempt}
+                    onClick={() => void replace()}
+                >
+                    <ArrowLeft size={16} />
+                    Back
+                </button>
+                <div>
+                    <span aria-live="polite">
+                        {selected.size}{" "}
+                        {selected.size === 1 ? "product" : "products"} selected
+                    </span>
+                    {selected.size > 100 && (
+                        <span className="error-text">
+                            Select at most 100 products.
+                        </span>
+                    )}
+                    <button
+                        className="button primary"
+                        disabled={
+                            !!busy ||
+                            (!attempt &&
+                                (!selectedWithImages || selected.size > 100))
+                        }
+                        onClick={() => void exportImages()}
+                    >
+                        {busy === "export" ? (
+                            <>
+                                <LoaderCircle size={17} className="spin" />
+                                Submitting…
+                            </>
+                        ) : (
+                            <>
+                                {attempt
+                                    ? "Retry export request"
+                                    : "Export images"}
+                                <ArrowRight size={17} />
+                            </>
+                        )}
+                    </button>
+                </div>
+            </div>
             <section
                 className="product-list panel"
                 aria-label="Product selection"
@@ -461,14 +545,23 @@ function Review({ id }: { id: string }) {
                         </button>
                     </div>
                 </div>
-                <p className="selection-hint quiet">
-                    Select all applies to the entire catalogue, including
-                    products hidden by search. Eligible means image references
-                    are present; links are checked during export.
-                </p>
+                <Disclosure
+                    title="Selection details"
+                    className="selection-explanation"
+                >
+                    <p id="selection-scope" className="quiet">
+                        Select all applies to the entire catalogue, including
+                        products hidden by search. Eligible means image
+                        references are present; links are checked during export.
+                    </p>
+                    <p className="quiet">
+                        Include products without images if you need their
+                        no-image records in a mixed export. At least one product
+                        with supported images is required.
+                    </p>
+                </Disclosure>
                 <div className="list-head" aria-hidden="true">
                     <span>Product</span>
-                    <span>Image references</span>
                 </div>
                 <ul>
                     {shown.map((product) => (
@@ -491,24 +584,11 @@ function Review({ id }: { id: string }) {
                                         {product.title || product.handle}
                                     </strong>
                                     <code>{product.handle}</code>
-                                    {product.skus.length > 0 && (
-                                        <span className="quiet sku-list">
-                                            SKUs: {product.skus.join(", ")}
-                                        </span>
-                                    )}
                                 </span>
                             </label>
-                            <span
-                                className={
-                                    product.hasImages
-                                        ? "reference-status"
-                                        : "tag no-images"
-                                }
-                            >
-                                {product.hasImages
-                                    ? "References present"
-                                    : "No images"}
-                            </span>
+                            {!product.hasImages && (
+                                <span className="tag no-images">No images</span>
+                            )}
                         </li>
                     ))}
                 </ul>
@@ -541,7 +621,7 @@ function Review({ id }: { id: string }) {
                 <div className="list-footer">
                     <span>
                         {filtered.length
-                            ? `${currentPage * 20 + 1}–${Math.min((currentPage + 1) * 20, filtered.length)} of ${filtered.length}`
+                            ? `${currentPage * pageSize + 1}–${Math.min((currentPage + 1) * pageSize, filtered.length)} of ${filtered.length}`
                             : "0"}{" "}
                         products
                         {query
@@ -566,68 +646,12 @@ function Review({ id }: { id: string }) {
                     </div>
                 </div>
             </section>
-            <p className="quiet">
-                Products without images can be included for a no-image manifest
-                record. At least one product with supported sources is needed.
-            </p>
-            <details className="preview-details panel">
-                <summary>
-                    Preview folder structure{" "}
-                    <span className="quiet">Illustrative example</span>
-                </summary>
-                <div>
-                    <ArchivePreview compact />
-                    <p className="quiet">
-                        This is an example, not your export plan. Final names,
-                        file types and image counts are determined by the
-                        server.
-                    </p>
-                </div>
-            </details>
-            <div className="review-actions panel">
-                <button
-                    className="button"
-                    disabled={!!busy || !!attempt}
-                    onClick={() => void replace()}
-                >
-                    <ArrowLeft size={16} />
-                    Back
-                </button>
-                <div>
-                    <span aria-live="polite">
-                        {selected.size}{" "}
-                        {selected.size === 1 ? "product" : "products"} selected
-                    </span>
-                    {selected.size > 100 && (
-                        <span className="error-text">
-                            Select at most 100 products.
-                        </span>
-                    )}
-                    <button
-                        className="button primary"
-                        disabled={
-                            !!busy ||
-                            (!attempt &&
-                                (!selectedWithImages || selected.size > 100))
-                        }
-                        onClick={() => void exportImages()}
-                    >
-                        {busy === "export" ? (
-                            <>
-                                <LoaderCircle size={17} className="spin" />
-                                Submitting…
-                            </>
-                        ) : (
-                            <>
-                                {attempt
-                                    ? "Retry export request"
-                                    : "Export images"}
-                                <ArrowRight size={17} />
-                            </>
-                        )}
-                    </button>
-                </div>
-            </div>
+            <Disclosure
+                title="Example folder structure"
+                className="preview-details panel"
+            >
+                <ArchivePreview />
+            </Disclosure>
         </div>
     );
 }
@@ -857,7 +881,7 @@ function JobView({
         queued: "Your export is queued",
         downloading: "Collecting your images",
         packaging: "Packing your ZIP",
-        completed: "Your images, neatly packed.",
+        completed: "Your ZIP is ready",
         completed_with_errors: "Your ZIP is ready",
         failed: "The export could not finish",
         cancelled: "Export cancelled",
@@ -909,79 +933,153 @@ function JobView({
                     </button>
                 </>
             )}
-            <section className="job-card panel" aria-label="Export status">
-                <p className="job-phase" role="status">
-                    {waiting
-                        ? "Cancellation requested. Waiting for the server to confirm the final outcome…"
-                        : title}
-                </p>
-                {!done && (
+            <section
+                className={`job-card panel ${downloadable ? "result-card" : ""}`}
+                aria-label="Export status"
+            >
+                {downloadable ? (
                     <>
-                        <progress
-                            aria-label="Image sources processed"
-                            value={job.processed}
-                            max={Math.max(1, job.sourceCount)}
-                        />
-                        <p className="quiet">
-                            Source progress only. The ZIP is ready after
-                            packaging completes.
-                        </p>
-                    </>
-                )}
-                <dl className="job-counts">
-                    <div>
-                        <dt>Sources processed</dt>
-                        <dd>
-                            {job.processed} / {job.sourceCount}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt>Downloaded sources</dt>
-                        <dd>{job.succeeded}</dd>
-                    </div>
-                    <div>
-                        <dt>Failed sources</dt>
-                        <dd>{job.failed}</dd>
-                    </div>
-                    {downloadable && job.summary && (
-                        <div>
-                            <dt>Images in ZIP</dt>
-                            <dd>{job.summary.archiveImageCount}</dd>
+                        <div className="result-file">
+                            <span className="result-file-icon">
+                                <FolderArchive size={30} />
+                            </span>
+                            <div>
+                                <strong>Framepack.zip</strong>
+                                <p>
+                                    {job.summary
+                                        ? `${job.summary.archiveImageCount} ${job.summary.archiveImageCount === 1 ? "image" : "images"} in your ZIP`
+                                        : "Your product image archive"}
+                                </p>
+                            </div>
                         </div>
-                    )}
-                </dl>
-                {!done && (
-                    <p className="quiet">
-                        Deadline: {formatDate(job.deadline)}. You can leave this
-                        page and return in the same browser session.
-                    </p>
-                )}
-                {downloadable && (
-                    <>
-                        <button
-                            className="button primary download-button"
-                            disabled={!!busy}
-                            onClick={() => void download()}
-                        >
-                            <Download size={19} />
-                            {busy === "download"
-                                ? "Checking availability…"
-                                : "Download ZIP"}
-                        </button>
-                        <p className="quiet">
-                            Available until {formatDate(job.expiresAt!)}.
-                        </p>
+                        {job.failed > 0 && (
+                            <div className="partial-note">
+                                <Info size={18} />
+                                <p>
+                                    {job.failed}{" "}
+                                    {job.failed === 1
+                                        ? "image source could"
+                                        : "image sources could"}{" "}
+                                    not be downloaded. Your available images are
+                                    ready below.
+                                </p>
+                            </div>
+                        )}
+                        <div className="result-download">
+                            <button
+                                className="button primary download-button"
+                                disabled={!!busy}
+                                onClick={() => void download()}
+                            >
+                                <Download size={20} />
+                                {busy === "download"
+                                    ? "Checking availability…"
+                                    : "Download ZIP"}
+                            </button>
+                            <p className="quiet">
+                                Available until {formatDate(job.expiresAt!)}.
+                            </p>
+                        </div>
                         {downloadStarted && (
                             <Notice>
                                 Download requested. Check your browser’s
                                 downloads for progress and completion.
                             </Notice>
                         )}
-                        <p className="quiet">
-                            If your browser reports an unavailable file, refresh
-                            the status. Availability can change between this
-                            check and the download request.
+                        <section
+                            className="result-contents"
+                            aria-labelledby="contents-title"
+                        >
+                            <h2 id="contents-title">Inside your ZIP</h2>
+                            <ul>
+                                <li>
+                                    <Folder size={21} />
+                                    <div>
+                                        <strong>Product image folders</strong>
+                                        <p>
+                                            {job.summary
+                                                ? `${job.summary.archiveImageCount} exported image ${job.summary.archiveImageCount === 1 ? "file" : "files"}, grouped by product.`
+                                                : "Exported images, grouped by product."}
+                                        </p>
+                                    </div>
+                                </li>
+                                <li>
+                                    <FileText size={21} />
+                                    <div>
+                                        <code>manifest.csv</code>
+                                        <p>
+                                            Connects images to products and
+                                            explicit variant links.
+                                        </p>
+                                    </div>
+                                </li>
+                                <li>
+                                    <FileText size={21} />
+                                    <div>
+                                        <code>errors.csv</code>
+                                        <p>
+                                            {job.failed > 0
+                                                ? "Details of missing images and catalogue warnings."
+                                                : "Catalogue warnings and any image issues."}
+                                        </p>
+                                    </div>
+                                </li>
+                                <li>
+                                    <FileText size={21} />
+                                    <div>
+                                        <code>README.txt</code>
+                                        <p>
+                                            File naming and a guide to the
+                                            reports.
+                                        </p>
+                                    </div>
+                                </li>
+                            </ul>
+                        </section>
+                    </>
+                ) : (
+                    <>
+                        <p className="job-phase" role="status">
+                            {waiting
+                                ? "Cancellation requested. Waiting for the server to confirm the final outcome…"
+                                : title}
                         </p>
+                        {!done && (
+                            <>
+                                <progress
+                                    aria-label="Image sources processed"
+                                    value={job.processed}
+                                    max={Math.max(1, job.sourceCount)}
+                                />
+                                <p className="quiet">
+                                    Source progress only. The ZIP is ready after
+                                    packaging completes.
+                                </p>
+                            </>
+                        )}
+                        <dl className="job-counts">
+                            <div>
+                                <dt>Sources processed</dt>
+                                <dd>
+                                    {job.processed} / {job.sourceCount}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Downloaded sources</dt>
+                                <dd>{job.succeeded}</dd>
+                            </div>
+                            <div>
+                                <dt>Failed sources</dt>
+                                <dd>{job.failed}</dd>
+                            </div>
+                        </dl>
+                        {!done && (
+                            <p className="quiet">
+                                Deadline: {formatDate(job.deadline)}. You can
+                                leave this page and return in the same browser
+                                session.
+                            </p>
+                        )}
                     </>
                 )}
                 {job.summary?.isPartialImport && (
@@ -990,41 +1088,53 @@ function JobView({
                         for catalogue warnings.
                     </Notice>
                 )}
-                {job.summary &&
-                    (Object.keys(job.summary.sourceErrorCounts).length > 0 ||
-                        job.summary.cleanupErrors.length > 0) && (
-                        <details className="error-details">
-                            <summary>View error details</summary>
-                            <ul>
-                                {Object.entries(
-                                    job.summary.sourceErrorCounts,
-                                ).map(([code, count]) => (
+                {job.summary && (
+                    <Disclosure
+                        title={
+                            job.failed > 0
+                                ? "View error details"
+                                : "Export details"
+                        }
+                        className="export-details"
+                    >
+                        {downloadable && (
+                            <dl className="source-details">
+                                <div>
+                                    <dt>Sources processed</dt>
+                                    <dd>
+                                        {job.processed} / {job.sourceCount}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt>Downloaded sources</dt>
+                                    <dd>{job.succeeded}</dd>
+                                </div>
+                                <div>
+                                    <dt>Failed sources</dt>
+                                    <dd>{job.failed}</dd>
+                                </div>
+                            </dl>
+                        )}
+                        <ul>
+                            {Object.entries(job.summary.sourceErrorCounts).map(
+                                ([code, count]) => (
                                     <li key={code}>
                                         <code>{code}</code> · {count} sources
                                     </li>
-                                ))}
-                                {job.summary.cleanupErrors.map((code, i) => (
-                                    <li key={i}>
-                                        <code>{code}</code> · Server cleanup
-                                        needs another attempt.
-                                    </li>
-                                ))}
-                            </ul>
-                            <p className="quiet">
-                                Detailed file associations are in errors.csv and
-                                manifest.csv when a ZIP is available.
-                            </p>
-                        </details>
-                    )}
-                {downloadable && (
-                    <div className="report-note">
-                        <FileText size={20} />
-                        <p>
-                            Inside your ZIP: product images,{" "}
-                            <code>manifest.csv</code>, <code>errors.csv</code>{" "}
-                            and <code>README.txt</code>.
+                                ),
+                            )}
+                            {job.summary.cleanupErrors.map((code, i) => (
+                                <li key={i}>
+                                    <code>{code}</code> · Server cleanup needs
+                                    another attempt.
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="quiet">
+                            Detailed file associations are in errors.csv and
+                            manifest.csv when a ZIP is available.
                         </p>
-                    </div>
+                    </Disclosure>
                 )}
             </section>
             <div className="job-actions">

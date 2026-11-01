@@ -45,7 +45,7 @@ for (const [width, height] of [
             page.getByRole("heading", { name: "Choose products" }),
         ).toBeVisible();
         await page
-            .getByText("Preview folder structure", { exact: false })
+            .getByText("Example folder structure", { exact: true })
             .click();
         await capture("review");
         state.job = {

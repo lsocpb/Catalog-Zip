@@ -35,13 +35,11 @@ test("oversized input is rejected before upload and a replacement can be chosen"
 }) => {
     await mockApi(page);
     await page.goto("/export");
-    await page
-        .getByLabel("Choose Shopify CSV")
-        .setInputFiles({
-            name: "large.csv",
-            mimeType: "text/csv",
-            buffer: Buffer.alloc(5 * 1024 * 1024 + 1, 65),
-        });
+    await page.getByLabel("Choose Shopify CSV").setInputFiles({
+        name: "large.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.alloc(5 * 1024 * 1024 + 1, 65),
+    });
     await expect(page.getByRole("alert")).toContainText("larger than 5 MiB");
     await importFile(page);
     await expect(
@@ -97,6 +95,9 @@ test("selection spans pages and filters; select all uses the whole catalogue and
         page.getByRole("heading", { name: "No matching products" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(page.locator(".product-row")).toHaveCount(10);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("11–20 of 26 products")).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page
         .getByRole("checkbox", { name: "Include Product without images" })
@@ -323,7 +324,7 @@ test("mobile long names, expanded preview and keyboard controls fit the viewport
     long.products[0].handle = "long-handle-".repeat(25);
     await mockApi(page, { preview: long });
     await page.goto("/imports/import-1");
-    await page.getByText("Preview folder structure", { exact: false }).click();
+    await page.getByText("Example folder structure", { exact: true }).click();
     expect(
         await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,

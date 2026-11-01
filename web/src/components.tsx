@@ -4,6 +4,7 @@ import {
     ArrowRight,
     Check,
     ChevronRight,
+    ChevronDown,
     FileText,
     Folder,
     FolderArchive,
@@ -115,11 +116,57 @@ export function Notice({
         </div>
     );
 }
-export function ArchivePreview({ compact = false }: { compact?: boolean }) {
+export function Disclosure({
+    title,
+    count,
+    children,
+    className = "",
+    open = false,
+}: {
+    title: string;
+    count?: number;
+    children: ReactNode;
+    className?: string;
+    open?: boolean;
+}) {
+    return (
+        <details className={`disclosure ${className}`} open={open}>
+            <summary>
+                <span>{title}</span>
+                {count !== undefined && (
+                    <span className="disclosure-count">{count}</span>
+                )}
+                <ChevronDown size={19} aria-hidden="true" />
+            </summary>
+            <div className="disclosure-body">{children}</div>
+        </details>
+    );
+}
+export function ArchiveShowcase() {
+    const photos = [
+        {
+            src: "stoneware-cup.jpg",
+            title: "Stoneware cup",
+            folder: "stoneware-cup",
+            alt: "Dark glazed ceramic cup and saucer in a tableware arrangement",
+        },
+        {
+            src: "tea-cup.jpg",
+            title: "Tea cup",
+            folder: "tea-cup",
+            alt: "Rustic ceramic cup photographed on a neutral surface",
+        },
+        {
+            src: "cup-and-saucer.jpg",
+            title: "Pour-over set",
+            folder: "pour-over-set",
+            alt: "White ceramic pour-over dripper and saucer on a light table",
+        },
+    ];
     return (
         <figure
-            className={`archive ${compact ? "compact" : ""}`}
-            aria-label="Example ZIP structure"
+            className="archive showcase"
+            aria-label="Example of organized product photos"
         >
             <div className="archive-bar">
                 <span className="window-dots" aria-hidden="true">
@@ -127,60 +174,79 @@ export function ArchivePreview({ compact = false }: { compact?: boolean }) {
                     <i />
                     <i />
                 </span>
-                <span>Example ZIP contents</span>
+                <FolderArchive size={18} />
+                <span className="showcase-zip">ceramics-collection.zip</span>
                 <span className="tag">EXAMPLE</span>
             </div>
-            <div className="archive-tree">
-                <div>
-                    <FolderArchive size={16} />
-                    <strong>framepack-example.zip</strong>
+            <div className="showcase-body">
+                <div className="showcase-heading">
+                    <span>Your images, organized.</span>
+                    <span>3 product folders</span>
                 </div>
-                <ul>
-                    <li>
-                        <Folder size={16} />
-                        <span>products/</span>
-                        <ul>
-                            <li>
+                <div className="showcase-photos">
+                    {photos.map((photo) => (
+                        <div className="sample-product" key={photo.src}>
+                            <img
+                                src={`/demo/${photo.src}`}
+                                alt={photo.alt}
+                                width="240"
+                                height="300"
+                                fetchPriority="high"
+                            />
+                            <div className="sample-product-name">
                                 <Folder size={16} />
-                                <span>linen-overshirt/</span>
-                                <ul>
-                                    <li>
-                                        <FileText size={15} />
-                                        <span>linen-overshirt_01.jpg</span>
-                                    </li>
-                                    <li>
-                                        <FileText size={15} />
-                                        <span>linen-overshirt_02.jpg</span>
-                                    </li>
-                                </ul>
-                            </li>
-                            <li>
-                                <Folder size={16} />
-                                <span>everyday-tote/</span>
-                                <ul>
-                                    <li>
-                                        <FileText size={15} />
-                                        <span>everyday-tote_01.webp</span>
-                                    </li>
-                                </ul>
-                            </li>
-                        </ul>
-                    </li>
-                    {["manifest.csv", "errors.csv", "README.txt"].map(
-                        (name) => (
-                            <li key={name}>
-                                <FileText size={15} />
-                                <span>{name}</span>
-                            </li>
-                        ),
-                    )}
-                </ul>
+                                <span>{photo.title}</span>
+                            </div>
+                            <code>{photo.folder}/</code>
+                        </div>
+                    ))}
+                </div>
+                <div className="showcase-reports">
+                    <FileText size={17} />
+                    <span>Images in product folders. Reports included.</span>
+                </div>
+                <Disclosure title="Example folder structure">
+                    <ArchivePreview />
+                </Disclosure>
             </div>
             <figcaption>
-                <Check size={14} />
-                Product folders. Traceable files.
+                Illustrative product photos. Your export follows your CSV.
             </figcaption>
         </figure>
+    );
+}
+export function ArchivePreview() {
+    return (
+        <div className="example-tree" aria-label="Example ZIP structure">
+            <div>
+                <Folder size={18} />
+                <code>products/</code>
+            </div>
+            <div className="tree-indent">
+                <Folder size={18} />
+                <code>example-product/</code>
+            </div>
+            <div className="tree-indent deeper">
+                <FileText size={18} />
+                <code>example-product_01.jpg</code>
+            </div>
+            <div>
+                <FileText size={18} />
+                <code>manifest.csv</code>
+            </div>
+            <div>
+                <FileText size={18} />
+                <code>errors.csv</code>
+            </div>
+            <div>
+                <FileText size={18} />
+                <code>README.txt</code>
+            </div>
+            <p>
+                Example only. Final names and file types are confirmed during
+                export.
+            </p>
+        </div>
     );
 }
 export function PrimaryLink({

@@ -69,6 +69,8 @@ The archive tree is explicitly an **example**: API preview exposes no exact plan
 
 Downloads use a native authenticated transfer after a status check. The UI reports the request, not transfer completion; expiry/deletion can race the native request. Check browser downloads and refresh status if unavailable.
 
+The focused M5 UI refinement uses a labelled photo/folder example on the landing (local licensed assets, provenance in `web/public/demo/SOURCES.md`), ten-product review pages and shared accessible disclosures. The result foregrounds the actual archived image count, Download ZIP and availability; its contents summary lists guaranteed output categories, without inventing an entry preview. Before/after browser captures and measurements are in ignored `.artifacts/m5-refinement/`; see [refinement report](docs/M5_REFINEMENT.md).
+
 ## Setup and checks
 
 Install the stable .NET 10 SDK. `global.json` records the verified SDK 10.0.201 and permits later patches in that feature band, with previews disabled. Run from the repository root:
