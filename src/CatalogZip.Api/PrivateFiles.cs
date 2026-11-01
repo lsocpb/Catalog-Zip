@@ -26,6 +26,7 @@ public sealed class PrivateFiles : IDisposable
         if (!OperatingSystem.IsWindows()) { File.SetUnixFileMode(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
         instanceLock = new FileStream(Path.Combine(Root, ".instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         Directory.CreateDirectory(Path.Combine(Root, "jobs"));
+        Directory.CreateDirectory(Path.Combine(Root, "previews"));
     }
 
     public string JobDirectory(string id)
@@ -82,7 +83,9 @@ public sealed class PrivateFiles : IDisposable
     {
         var relative = Path.GetRelativePath(Path.Combine(Root, "jobs"), path);
         var first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-        return Guid.TryParseExact(first, "N", out _) || path == DatabasePath + "-wal" || path == DatabasePath + "-shm";
+        var previewRelative = Path.GetRelativePath(Path.Combine(Root, "previews"), path);
+        var previewFirst = previewRelative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        return Guid.TryParseExact(first, "N", out _) || Guid.TryParseExact(previewFirst, "N", out _) || path == DatabasePath + "-wal" || path == DatabasePath + "-shm";
     }
     public void CleanWorkingFiles(string id)
     {
@@ -101,6 +104,18 @@ public sealed class PrivateFiles : IDisposable
         catch (UnauthorizedAccessException) { }
     }
     public long FreeBytes() => new DriveInfo(Path.GetPathRoot(Root)!).AvailableFreeSpace;
+    public string PreviewDirectory(string id)
+    {
+        if (!Guid.TryParseExact(id, "N", out _)) { throw new InvalidOperationException("Invalid preview ID."); }
+        return Path.Combine(Root, "previews", id);
+    }
+    public IEnumerable<string> PreviewDirectories() => Directory.EnumerateDirectories(Path.Combine(Root, "previews")).Select(Path.GetFileName)!;
+    public bool RemovePreview(string id)
+    {
+        try { var path = PreviewDirectory(id); if (Directory.Exists(path)) { Directory.Delete(path, true); } return true; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
     public IEnumerable<string> JobDirectories() => Directory.EnumerateDirectories(Path.Combine(Root, "jobs")).Select(Path.GetFileName)!;
     public void Dispose() => instanceLock.Dispose();
 }

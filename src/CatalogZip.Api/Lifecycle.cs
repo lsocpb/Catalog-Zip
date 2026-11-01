@@ -10,13 +10,14 @@ namespace CatalogZip.Api;
 
 // All short metadata and file-availability operations share this single-instance gate.
 // No transaction or gate is held during outbound HTTP, packaging or response streaming.
-public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles files, ApiOptions options, TimeProvider clock) : IDisposable
+public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles files, ApiOptions options, TimeProvider clock, ImportPreviews previews) : IDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly Dictionary<string, int> leases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> running = new(StringComparer.Ordinal);
     private bool initialized;
     private long timestamp;
+    private long previewReservations;
     public long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     public static string NewId() => Guid.NewGuid().ToString("N");
     public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -58,13 +59,20 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA user_version";
         var version = Convert.ToInt32(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-        if (version is not (0 or 1)) { throw new InvalidOperationException("Unsupported metadata schema version."); }
+        if (version is not (0 or 1 or 2)) { throw new InvalidOperationException("Unsupported metadata schema version."); }
         if (version == 0)
         {
-            // v1 is deliberately explicit: subsequent versions must supply a transactional upgrade.
             await db.Database.EnsureCreatedAsync();
-            await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1");
+            await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 2");
         }
+        if (version == 1)
+        {
+            await using var migration = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Imports ADD COLUMN FileName TEXT NOT NULL DEFAULT 'Shopify products.csv'");
+            await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 2");
+            await migration.CommitAsync();
+        }
+        previews.Reset();
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL");
         foreach (var job in await db.Jobs.Where(j => j.State == "downloading" || j.State == "packaging").ToListAsync())
         {
@@ -150,7 +158,7 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         return hash;
     });
 
-    public Task<ImportRow> AddImportAsync(string session, Catalogue catalogue) => LockedAsync(async db =>
+    public Task<ImportRow> AddImportAsync(string session, Catalogue catalogue, string fileName = "Shopify products.csv") => LockedAsync(async db =>
     {
         var available = AvailableImports(db);
         if (await available.CountAsync() >= options.MaxImports || await available.CountAsync(i => i.SessionId == session) >= options.ImportsPerSession)
@@ -158,7 +166,7 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         var json = Encode(catalogue);
         var reserved = await ActiveJobs(db).SumAsync(j => j.ReservedBytes);
         CheckStorage(reserved + Encoding.UTF8.GetByteCount(json) * 3L + 1024 * 1024);
-        var row = new ImportRow { Id = NewId(), SessionId = session, Created = timestamp, Expires = timestamp + (long)options.ImportLifetime.TotalMilliseconds, CatalogueJson = json };
+        var row = new ImportRow { Id = NewId(), SessionId = session, Created = timestamp, Expires = timestamp + (long)options.ImportLifetime.TotalMilliseconds, CatalogueJson = json, FileName = fileName };
         db.Imports.Add(row);
         await db.SaveChangesAsync();
         return row;
@@ -179,6 +187,7 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         if (await ActiveJobs(db).AnyAsync(j => j.ImportId == id))
         { throw new ApiException(409, "IMPORT_IN_USE"); }
         db.Imports.Remove(row);
+        previews.Remove(id);
         await db.SaveChangesAsync();
         return true;
     });
@@ -237,9 +246,19 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
 
     private void CheckStorage(long reservation)
     {
+        reservation = checked(reservation + previewReservations);
         if (files.UsedBytes() + reservation > options.StorageBudgetBytes || files.FreeBytes() < reservation)
         { throw new ApiException(429, "STORAGE_LIMIT"); }
     }
+
+    public Task<PreviewReservation> ReservePreviewAsync(string session, string id) => LockedAsync(async db =>
+    {
+        await OwnedImportAsync(db, session, id);
+        var bytes = options.PreviewImageBytes + 64 * 1024;
+        CheckStorage(await ActiveJobs(db).SumAsync(j => j.ReservedBytes) + bytes);
+        previewReservations += bytes;
+        return new PreviewReservation(async () => await LockedAsync(_ => { previewReservations -= bytes; return Task.FromResult(true); }));
+    });
 
     public bool Unavailable(JobRow job) => job.Deleted || job.Expires <= timestamp;
     private async Task<JobRow> OwnedJobAsync(Metadata db, string session, string id)
@@ -326,7 +345,7 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         {
             if (--leases[id] == 0) { leases.Remove(id); }
             return Task.FromResult(true);
-        }));
+        }), job.PlanJson, job.Created);
     });
 
     public Task<bool> CleanupAsync() => LockedAsync(async db =>
@@ -350,6 +369,7 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
         {
             if (!retained.Contains(import.Id)) { db.Imports.Remove(import); }
         }
+        previews.Cleanup((await AvailableImports(db).Select(i => i.Id).ToListAsync()).ToHashSet(StringComparer.Ordinal));
         var cutoff = timestamp - (long)options.MetadataLifetime.TotalMilliseconds;
         db.Jobs.RemoveRange(jobs.Where(j => !j.Active && j.Purged && j.Finished <= cutoff && !leases.ContainsKey(j.Id)));
         db.Sessions.RemoveRange(await db.Sessions.Where(s => s.Expires <= timestamp).ToListAsync());
@@ -361,14 +381,22 @@ public sealed class Lifecycle(IDbContextFactory<Metadata> factory, PrivateFiles 
 
 public sealed record ExportRequest(string? ImportId, string[]? ProductIds);
 
-public sealed class DownloadLease(FileStream stream, Func<Task> release) : IAsyncDisposable
+public sealed class DownloadLease(FileStream stream, Func<Task> release, string? planJson = null, long created = 0) : IAsyncDisposable
 {
     private int disposed;
     public FileStream Stream { get; } = stream;
+    public string? PlanJson { get; } = planJson;
+    public string FileName { get; } = $"framepack-export-{DateTimeOffset.FromUnixTimeMilliseconds(created).UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}.zip";
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) { return; }
         try { await Stream.DisposeAsync(); }
         finally { await release(); }
     }
+}
+
+public sealed class PreviewReservation(Func<Task> release) : IAsyncDisposable
+{
+    private int disposed;
+    public async ValueTask DisposeAsync() { if (Interlocked.Exchange(ref disposed, 1) == 0) { await release(); } }
 }

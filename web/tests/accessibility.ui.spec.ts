@@ -67,16 +67,14 @@ test("session expiry clears stale recovery without resending mutations", async (
             body: JSON.stringify({ code: "SESSION_REQUIRED" }),
         }),
     );
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await expect(
         page.getByRole("heading", { name: "No longer available" }),
     ).toBeVisible();
     await expect(page.getByRole("alert")).toContainText("session has expired");
     await page.getByRole("link", { name: "Upload another CSV" }).click();
     await expect(
-        page.getByRole("heading", { name: "Upload your Shopify CSV" }),
+        page.getByRole("heading", { name: "Upload your CSV" }),
     ).toBeVisible();
     expect(state.starts).toHaveLength(0);
 });

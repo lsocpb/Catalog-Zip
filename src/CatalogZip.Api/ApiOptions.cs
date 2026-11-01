@@ -22,6 +22,12 @@ public sealed class ApiOptions
     public TimeSpan DownloadTimeout { get; set; } = TimeSpan.FromMinutes(5);
     public int MaxDownloadLeases { get; set; } = 8;
     public ExportLimits Export { get; set; } = new();
+    public long PreviewImageBytes { get; set; } = 1024 * 1024;
+    public long PreviewCacheBytes { get; set; } = 32 * 1024 * 1024;
+    public int PreviewSourcesPerImport { get; set; } = 100;
+    public int PreviewStartsPerSessionHour { get; set; } = 120;
+    public int PreviewStartsGlobalHour { get; set; } = 600;
+    public TimeSpan PreviewTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     public long JobReservation => checked(Export.MaximumResponseBytes + Export.MaximumArchiveBytes + Export.MaximumReportBytes + 16 * 1024 * 1024);
 
@@ -32,6 +38,9 @@ public sealed class ApiOptions
             || uri.GetLeftPart(UriPartial.Authority) != Origin || string.IsNullOrWhiteSpace(DataRoot)
             || QueueCapacity < 1 || ImportsPerSession < 1 || MaxImports < ImportsPerSession || MaxSessions < 1
             || StartsPerSessionHour < 1 || StartsPerIpHour < 1 || StartsGlobalHour < 1 || MaxDownloadLeases < 1
+            || PreviewImageBytes is < 1 or > 2 * 1024 * 1024 || PreviewCacheBytes < PreviewImageBytes || PreviewCacheBytes > 64 * 1024 * 1024
+            || PreviewSourcesPerImport is < 1 or > 100 || PreviewStartsPerSessionHour < 1 || PreviewStartsGlobalHour < 1
+            || PreviewTimeout <= TimeSpan.Zero || PreviewTimeout > TimeSpan.FromSeconds(30)
             || StorageBudgetBytes < JobReservation || SessionLifetime <= TimeSpan.Zero || ImportLifetime <= TimeSpan.Zero
             || ResultLifetime <= TimeSpan.Zero || MetadataLifetime < TimeSpan.FromHours(1)
             || CleanupInterval <= TimeSpan.Zero || DownloadTimeout <= TimeSpan.Zero || DownloadTimeout.TotalMilliseconds > uint.MaxValue - 1)

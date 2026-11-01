@@ -44,12 +44,15 @@ internal sealed class BrowserImages : HttpMessageHandler
     {
         var path = request.RequestUri!.AbsolutePath;
         if (path.Contains("slow", StringComparison.Ordinal)) { await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken); }
-        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+        var demo = path.Contains("static/sample-images/", StringComparison.Ordinal);
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        var bytes = demo ? await File.ReadAllBytesAsync(Path.Combine(root, "web/public/demo", path.Contains("bath", StringComparison.Ordinal) ? "tea-cup.jpg" : "stoneware-cup.jpg"), cancellationToken)
+            : Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
         var result = new HttpResponseMessage(path.Contains("bad", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK)
         {
             Content = new ByteArrayContent(bytes),
         };
-        result.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        result.Content.Headers.ContentType = new MediaTypeHeaderValue(demo ? "image/jpeg" : "image/png");
         return result;
     }
 }

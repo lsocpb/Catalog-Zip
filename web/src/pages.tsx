@@ -1,5 +1,12 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, LockKeyhole } from "lucide-react";
+import {
+    ArrowRight,
+    Check,
+    LockKeyhole,
+    FileText,
+    FolderArchive,
+    ListChecks,
+} from "lucide-react";
 import { ArchiveShowcase, Disclosure, PrimaryLink } from "./components";
 
 const faqs = [
@@ -63,7 +70,31 @@ export function Landing() {
                             ],
                         ].map(([title, description], i) => (
                             <li key={title}>
-                                <span className="step-number">{i + 1}</span>
+                                <div
+                                    className="workflow-object"
+                                    aria-hidden="true"
+                                >
+                                    {i === 0 ? (
+                                        <>
+                                            <FileText size={34} />
+                                            <code>products.csv</code>
+                                        </>
+                                    ) : i === 1 ? (
+                                        <>
+                                            <ListChecks size={34} />
+                                            <span>
+                                                Linen overshirt
+                                                <br />
+                                                Canvas tote
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <FolderArchive size={34} />
+                                            <code>Framepack.zip</code>
+                                        </>
+                                    )}
+                                </div>
                                 <h3>{title}</h3>
                                 <p>{description}</p>
                             </li>
@@ -284,11 +315,13 @@ export function Help() {
                             image folders.
                         </p>
                         <p>
-                            The review shows reference availability and
-                            catalogue diagnostics without fetching images. The
-                            example folder tree is illustrative. Final paths,
-                            file extensions and collision suffixes are decided
-                            by the backend.
+                            Review shows the image count per product and lazily
+                            loads one representative image through Framepack’s
+                            protected API. Preview failures do not affect
+                            selection or export. Images above the 1 MiB preview
+                            limit use a placeholder. Final paths and types are
+                            confirmed during export; the finished preview reads
+                            the actual ZIP.
                         </p>
                     </section>
                     <section id="failures">

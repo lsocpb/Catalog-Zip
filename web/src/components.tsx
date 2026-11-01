@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     ArrowRight,
@@ -9,15 +9,16 @@ import {
     Folder,
     FolderArchive,
     Info,
-    Layers,
+    Image as ImageIcon,
 } from "lucide-react";
+import type { ArchiveContents } from "./api";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 export function Logo() {
     return (
         <Link className="logo" to="/" aria-label="Framepack home">
             <span className="logo-mark">
-                <Layers size={20} />
+                <Folder size={22} />
             </span>
             Framepack
         </Link>
@@ -62,8 +63,8 @@ export function Header({ step }: { step?: number }) {
                     )}
                     <Link to="/help">Help</Link>
                     {step === undefined && (
-                        <Link className="button primary small" to="/export">
-                            Open exporter
+                        <Link className="button small" to="/export">
+                            Upload CSV
                         </Link>
                     )}
                 </nav>
@@ -143,74 +144,75 @@ export function Disclosure({
     );
 }
 export function ArchiveShowcase() {
-    const photos = [
-        {
-            src: "stoneware-cup.jpg",
-            title: "Stoneware cup",
-            folder: "stoneware-cup",
-            alt: "Dark glazed ceramic cup and saucer in a tableware arrangement",
-        },
-        {
-            src: "tea-cup.jpg",
-            title: "Tea cup",
-            folder: "tea-cup",
-            alt: "Rustic ceramic cup photographed on a neutral surface",
-        },
-        {
-            src: "cup-and-saucer.jpg",
-            title: "Pour-over set",
-            folder: "pour-over-set",
-            alt: "White ceramic pour-over dripper and saucer on a light table",
-        },
-    ];
     return (
         <figure
-            className="archive showcase"
-            aria-label="Example of organized product photos"
+            className="transformation"
+            aria-label="Example: CSV becomes product folders in a ZIP"
         >
-            <div className="archive-bar">
-                <span className="window-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                </span>
-                <FolderArchive size={18} />
-                <span className="showcase-zip">ceramics-collection.zip</span>
-                <span className="tag">EXAMPLE</span>
+            <div className="csv-ticket">
+                <FileText size={28} />
+                <div>
+                    <strong>shopify-products.csv</strong>
+                    <span>Your product catalogue</span>
+                </div>
+                <ArrowRight size={20} />
             </div>
-            <div className="showcase-body">
-                <div className="showcase-heading">
-                    <span>Your images, organized.</span>
-                    <span>3 product folders</span>
+            <div className="archive showcase">
+                <div className="archive-bar">
+                    <span className="window-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                    </span>
+                    <FolderArchive size={18} />
+                    <span className="showcase-zip">Framepack.zip</span>
+                    <span className="tag">EXAMPLE</span>
                 </div>
-                <div className="showcase-photos">
-                    {photos.map((photo) => (
-                        <div className="sample-product" key={photo.src}>
-                            <img
-                                src={`/demo/${photo.src}`}
-                                alt={photo.alt}
-                                width="240"
-                                height="300"
-                                fetchPriority="high"
-                            />
-                            <div className="sample-product-name">
-                                <Folder size={16} />
-                                <span>{photo.title}</span>
-                            </div>
-                            <code>{photo.folder}/</code>
+                <div className="showcase-body demo-tree">
+                    <div className="tree-folder">
+                        <Folder size={21} />
+                        <code>products/</code>
+                    </div>
+                    <div className="tree-branch">
+                        <div className="demo-folder">
+                            <Folder size={21} />
+                            <code>linen-overshirt/</code>
                         </div>
-                    ))}
+                        <div className="tree-branch demo-files">
+                            <div>
+                                <ImageIcon size={18} />
+                                <code>linen-overshirt_01.jpg</code>
+                            </div>
+                            <div>
+                                <ImageIcon size={18} />
+                                <code>linen-overshirt_02.jpg</code>
+                            </div>
+                        </div>
+                        <div className="demo-folder second">
+                            <Folder size={21} />
+                            <code>canvas-tote/</code>
+                        </div>
+                        <div className="tree-branch demo-files second">
+                            <div>
+                                <ImageIcon size={18} />
+                                <code>canvas-tote_01.png</code>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="demo-reports">
+                        <FileText size={18} />
+                        <code>manifest.csv</code>
+                        <FileText size={18} />
+                        <code>errors.csv</code>
+                    </div>
                 </div>
-                <div className="showcase-reports">
-                    <FileText size={17} />
-                    <span>Images in product folders. Reports included.</span>
+                <div className="demo-ready">
+                    <Check size={17} />
+                    <span>Organized. Packed. Ready to download.</span>
                 </div>
-                <Disclosure title="Example folder structure">
-                    <ArchivePreview />
-                </Disclosure>
             </div>
             <figcaption>
-                Illustrative product photos. Your export follows your CSV.
+                Example transformation · Your export follows your CSV.
             </figcaption>
         </figure>
     );
@@ -251,7 +253,7 @@ export function ArchivePreview() {
 }
 export function PrimaryLink({
     to = "/export",
-    children = "Open exporter",
+    children = "Upload your CSV",
 }: {
     to?: string;
     children?: ReactNode;
@@ -261,6 +263,138 @@ export function PrimaryLink({
             {children}
             <ArrowRight size={17} />
         </Link>
+    );
+}
+export function PrivateImage({
+    src,
+    alt,
+    className = "",
+}: {
+    src: string | null;
+    alt: string;
+    className?: string;
+}) {
+    const ref = useRef<HTMLSpanElement>(null);
+    const [visible, setVisible] = useState(false);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) {
+                setVisible(true);
+                observer.disconnect();
+            }
+        });
+        if (ref.current) observer.observe(ref.current);
+        return () => observer.disconnect();
+    }, []);
+    const safe =
+        src &&
+        /^\/api\/(imports|exports)\/[a-zA-Z0-9-]+\/(products\/[a-zA-Z0-9_-]+\/preview|images\/[a-f0-9]{64})$/.test(
+            src,
+        );
+    return (
+        <span ref={ref} className={`private-image ${className}`}>
+            {visible && safe && !failed ? (
+                <img
+                    src={src}
+                    alt={alt}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setFailed(true)}
+                />
+            ) : (
+                <>
+                    <ImageIcon size={24} aria-hidden="true" />
+                    <span className="visually-hidden">
+                        {failed ? `Preview unavailable: ${alt}` : alt}
+                    </span>
+                </>
+            )}
+        </span>
+    );
+}
+
+export function ArchiveTree({
+    contents,
+    selected,
+    onSelect,
+}: {
+    contents: ArchiveContents;
+    selected: string | null;
+    onSelect: (id: string) => void;
+}) {
+    return (
+        <div
+            className="archive actual-archive"
+            aria-label="Actual ZIP contents"
+        >
+            <div className="archive-bar">
+                <span className="window-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                </span>
+                <FolderArchive size={18} />
+                <strong>{contents.fileName}</strong>
+            </div>
+            <div
+                className="actual-tree"
+                tabIndex={0}
+                aria-label="Scroll archive contents"
+            >
+                <div className="tree-folder">
+                    <Folder size={20} />
+                    <code>products/</code>
+                </div>
+                <div className="tree-branch">
+                    {contents.folders.map((folder) => (
+                        <div key={folder.productId} className="result-folder">
+                            <details
+                                open={contents.folders.length <= 3}
+                                className="folder-disclosure"
+                            >
+                                <summary
+                                    aria-label={`Toggle ${folder.title} files`}
+                                >
+                                    <ChevronRight size={16} />
+                                </summary>
+                                <ul>
+                                    {folder.files.map((file) => (
+                                        <li key={file.id}>
+                                            <ImageIcon size={17} />
+                                            <code>{file.name}</code>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </details>
+                            <button
+                                className="folder-filter"
+                                aria-pressed={selected === folder.productId}
+                                onClick={() => onSelect(folder.productId)}
+                            >
+                                <Folder size={19} />
+                                <code>
+                                    {folder.name
+                                        .split("/")
+                                        .filter(Boolean)
+                                        .at(-1)}
+                                    /
+                                </code>
+                                <span>{folder.files.length}</span>
+                            </button>
+                        </div>
+                    ))}
+                </div>
+                <ul className="report-tree">
+                    {contents.reports.map((report) => (
+                        <li key={report.name}>
+                            <FileText size={18} />
+                            <code>{report.name}</code>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </div>
     );
 }
 export function Dialog({

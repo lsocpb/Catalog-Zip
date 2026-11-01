@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CatalogZip local API
-  version: '1.0'
+  version: '1.1'
   description: Same-origin HTTPS. Bootstrap first; all mutations require Origin and X-CatalogZip-Request. See API.md for lifecycle and codes.
 servers:
   - url: https://localhost:7240
@@ -62,6 +62,55 @@ paths:
       responses:
         '204': { description: Import removed; independent jobs retained. }
         '409': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/imports/{id}/products/{productId}/preview:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - name: productId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: previewProductImage
+      description: Owned available import. Bounded representative image via M2 downloader. No URL/query parameters. Failure is independent of export.
+      responses:
+        '200':
+          description: Validated original image bytes, no-store and nosniff.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '429': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports/{id}/contents:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: exportContents
+      responses:
+        '200':
+          description: Actual ZIP directory, under owned available archive lease; no physical paths or source URLs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveContents' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/exports/{id}/images/{fileId}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - name: fileId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+    get:
+      operationId: exportImage
+      description: Streams one existing image entry under ownership, expiry and lease rules. No client paths or query parameters.
+      responses:
+        '200':
+          description: Original archived image, no-store and nosniff.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
         default: { $ref: '#/components/responses/Problem' }
   /api/exports:
     post:
@@ -185,9 +234,10 @@ components:
         code: { type: string }
     Preview:
       type: object
-      required: [importId, expiresAt, parsedRecordCount, isPartial, counts, products, diagnostics]
+      required: [importId, fileName, expiresAt, parsedRecordCount, isPartial, counts, products, diagnostics]
       properties:
         importId: { type: string }
+        fileName: { type: string, maxLength: 240 }
         expiresAt: { type: string, format: date-time }
         parsedRecordCount: { type: integer }
         isPartial: { type: boolean }
@@ -210,6 +260,8 @@ components:
               title: { type: [string, 'null'] }
               skus: { type: array, items: { type: string } }
               hasImages: { type: boolean }
+              imageCount: { type: integer, minimum: 0, description: Distinct Core planned images per product including blocked indices, not successful-download count. }
+              thumbnailUrl: { type: [string, 'null'] }
         diagnostics:
           type: array
           items:
@@ -220,6 +272,40 @@ components:
               message: { type: string }
               productId: { type: [string, 'null'] }
               sourceRecord: { type: [integer, 'null'] }
+    ArchiveContents:
+      type: object
+      required: [fileName, folders, reports, noImageProductCount]
+      properties:
+        fileName: { type: string, pattern: '^framepack-export-\d{4}-\d{2}-\d{2}\.zip$' }
+        noImageProductCount: { type: integer, minimum: 0 }
+        reports:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              bytes: { type: integer, format: int64 }
+        folders:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              productId: { type: string }
+              title: { type: string }
+              name: { type: string }
+              files:
+                type: array
+                maxItems: 1000
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    path: { type: string, description: Actual archive-relative name, never a physical path. }
+                    bytes: { type: integer, format: int64 }
+                    imageUrl: { type: string }
     Job:
       type: object
       required: [jobId, state, sourceCount, processed, succeeded, failed, receivedBytes, createdAt, deadline, expiresAt, downloadAvailable, cancelRequested]

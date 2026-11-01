@@ -4,6 +4,8 @@ export interface Product {
     title: string | null;
     skus: string[];
     hasImages: boolean;
+    imageCount: number;
+    thumbnailUrl: string | null;
 }
 export interface Diagnostic {
     severity: string;
@@ -14,6 +16,7 @@ export interface Diagnostic {
 }
 export interface Preview {
     importId: string;
+    fileName: string;
     expiresAt: string;
     parsedRecordCount: number;
     isPartial: boolean;
@@ -102,6 +105,28 @@ export const bootstrap = (signal?: AbortSignal) =>
     request<void>("/api/session", { signal });
 export const getImport = (id: string, signal?: AbortSignal) =>
     request<Preview>(`/api/imports/${encodeURIComponent(id)}`, { signal });
+export interface ArchiveContents {
+    fileName: string;
+    folders: {
+        productId: string;
+        title: string;
+        name: string;
+        files: {
+            id: string;
+            name: string;
+            path: string;
+            bytes: number;
+            imageUrl: string;
+        }[];
+    }[];
+    reports: { name: string; bytes: number }[];
+    noImageProductCount: number;
+}
+export const getContents = (id: string, signal?: AbortSignal) =>
+    request<ArchiveContents>(
+        `/api/exports/${encodeURIComponent(id)}/contents`,
+        { signal },
+    );
 const acceptedStatusUrls = new Map<string, string>();
 export const getJob = (id: string, signal?: AbortSignal) =>
     request<Job>(

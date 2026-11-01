@@ -3,6 +3,7 @@ import type { Job, Preview } from "../src/api";
 
 export const preview: Preview = {
     importId: "import-1",
+    fileName: "sample-products.csv",
     expiresAt: new Date(Date.now() + 3600000).toISOString(),
     parsedRecordCount: 27,
     isPartial: false,
@@ -25,6 +26,8 @@ export const preview: Preview = {
         handle: `product-${i}`,
         skus: i === 0 ? ["LINEN-S", "LINEN-M"] : [],
         hasImages: i !== 25,
+        imageCount: i === 25 ? 0 : 1,
+        thumbnailUrl: null,
     })),
     diagnostics: [
         {
@@ -92,6 +95,36 @@ export async function mockApi(
         if (method !== "GET")
             expect(request.headers()["x-catalogzip-request"]).toBe("1");
         if (path === "/api/session") return route.fulfill({ status: 204 });
+        if (path.endsWith("/contents"))
+            return options.unavailable
+                ? reply({ code: "NOT_FOUND" }, 404)
+                : reply({
+                      fileName: `framepack-export-${new Date(data.job.createdAt).toISOString().slice(0, 10)}.zip`,
+                      noImageProductCount: 0,
+                      folders: [
+                          {
+                              productId: "p0",
+                              title: "Linen Overshirt",
+                              name: "linen-overshirt",
+                              files: [
+                                  {
+                                      id: "a".repeat(64),
+                                      name: "linen-overshirt_01.png",
+                                      path: "products/linen-overshirt/linen-overshirt_01.png",
+                                      bytes: 68,
+                                      imageUrl: `/api/exports/job-1/images/${"a".repeat(64)}`,
+                                  },
+                              ],
+                          },
+                      ],
+                      reports: [
+                          { name: "manifest.csv", bytes: 100 },
+                          { name: "errors.csv", bytes: 50 },
+                          { name: "README.txt", bytes: 100 },
+                      ],
+                  });
+        if (path.includes("/images/") || path.endsWith("/preview"))
+            return route.fulfill({ status: 404 });
         if (path === "/api/imports" && method === "POST")
             return options.invalid
                 ? reply({ code: "INVALID_CSV" }, 400)
@@ -137,11 +170,9 @@ export async function importFile(
     page: Page,
     csv = "Handle,Title,Image Src,Image Position\nlinen-overshirt,Linen Overshirt,https://cdn.shopify.com/good,1",
 ) {
-    await page
-        .getByLabel("Choose Shopify CSV")
-        .setInputFiles({
-            name: "products.csv",
-            mimeType: "text/csv",
-            buffer: Buffer.from(csv),
-        });
+    await page.getByLabel("Choose Shopify CSV").setInputFiles({
+        name: "products.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(csv),
+    });
 }

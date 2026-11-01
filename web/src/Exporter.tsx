@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
     ArrowLeft,
@@ -8,13 +8,12 @@ import {
     Download,
     FileText,
     FolderUp,
-    Folder,
-    FolderArchive,
     Info,
     LoaderCircle,
     Search,
     Trash2,
 } from "lucide-react";
+import { ResultPreview } from "./ResultPreview";
 import * as api from "./api";
 import type { Attempt, Job, Preview } from "./api";
 import {
@@ -23,6 +22,7 @@ import {
     Dialog,
     Disclosure,
     Notice,
+    PrivateImage,
 } from "./components";
 import { readStored, store } from "./storage";
 
@@ -61,9 +61,11 @@ export function Exporter({
 function Upload() {
     const navigate = useNavigate();
     const [busy, setBusy] = useState(false);
+    const [sampleBusy, setSampleBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [drag, setDrag] = useState(false);
     const lock = useRef(false);
+    const sampleLock = useRef(false);
     const mounted = useRef(true);
     const input = useRef<HTMLInputElement>(null);
     useEffect(() => {
@@ -75,8 +77,8 @@ function Upload() {
             mounted.current = false;
         };
     }, [navigate]);
-    async function choose(file?: File) {
-        if (!file || lock.current) return;
+    async function choose(file?: File, sample = false) {
+        if (!file || lock.current || (sampleLock.current && !sample)) return;
         if (!file.name.toLowerCase().endsWith(".csv")) {
             setError("Choose a .csv file exported from Shopify.");
             return;
@@ -111,17 +113,46 @@ function Upload() {
             if (mounted.current) setBusy(false);
         }
     }
+    async function trySample() {
+        if (lock.current || sampleLock.current) return;
+        sampleLock.current = true;
+        setSampleBusy(true);
+        try {
+            const response = await fetch("/sample-products.csv");
+            if (!response.ok) throw new Error();
+            const csv = await response.text();
+            await choose(
+                new File([csv], "Framepack-sample.csv", { type: "text/csv" }),
+                true,
+            );
+        } catch {
+            if (mounted.current)
+                setError(
+                    "The sample could not be loaded. Try again or choose your own CSV.",
+                );
+        } finally {
+            sampleLock.current = false;
+            if (mounted.current) setSampleBusy(false);
+        }
+    }
     return (
         <div className="upload-page narrow">
             <div className="page-intro">
-                <h1>Upload your Shopify CSV</h1>
+                <h1>Upload your CSV</h1>
                 <p className="lead">
-                    Choose a product export to collect its images in one ZIP.
+                    Your Shopify catalogue. Neatly organized images.
                 </p>
             </div>
             <div
                 className={`dropzone panel ${drag ? "dragging" : ""}`}
                 aria-busy={busy}
+                onClick={(event) => {
+                    if (
+                        !busy &&
+                        !(event.target as HTMLElement).closest("button,input")
+                    )
+                        input.current?.click();
+                }}
                 onDragOver={(event) => {
                     event.preventDefault();
                     if (!busy) setDrag(true);
@@ -144,8 +175,8 @@ function Upload() {
                 </h2>
                 <p>
                     {busy
-                        ? "Uploading and checking the file. Image downloads have not started."
-                        : "Or choose a file from your computer."}
+                        ? "Uploading and reading your products on the server."
+                        : "One Shopify product export. Up to 5 MiB."}
                 </p>
                 <input
                     ref={input}
@@ -177,7 +208,7 @@ function Upload() {
                     {busy ? "Processing CSV…" : "Choose CSV"}
                 </button>
                 <p id="upload-limits" className="quiet">
-                    UTF-8 CSV · Up to 5 MiB
+                    UTF-8 CSV · Processed on the server
                 </p>
             </div>
             {error && (
@@ -186,23 +217,44 @@ function Upload() {
                 </div>
             )}
             <div className="upload-help">
-                <Link to="/help#shopify">
-                    How to export a CSV from Shopify <ArrowRight size={15} />
-                </Link>
-                <p>Processed on the server. No Shopify login required.</p>
-                <Disclosure
-                    title="File limits & privacy"
-                    className="upload-explanation"
-                >
-                    <p>
-                        Up to 10,000 records. Your CSV is discarded after
-                        parsing; the normalized import lasts one hour, with
-                        retention during active work.
-                    </p>
-                    <Link to="/help#privacy">
-                        Storage, deletion & all limits
-                    </Link>
-                </Disclosure>
+                <div className="upload-help-options">
+                    <section>
+                        <h2>Just exploring?</h2>
+                        <p>See how Framepack works with a sample catalogue.</p>
+                        <button
+                            className="button small sample-action"
+                            disabled={busy || sampleBusy}
+                            onClick={() => void trySample()}
+                        >
+                            {sampleBusy ? "Loading sample…" : "Try a sample"}
+                        </button>
+                    </section>
+                    <section>
+                        <h2>Need your Shopify CSV?</h2>
+                        <p>Find the export option in your Shopify admin.</p>
+                        <Link to="/help#shopify">
+                            Export instructions <ArrowRight size={15} />
+                        </Link>
+                    </section>
+                </div>
+                <div className="upload-retention">
+                    <p>Files are stored temporarily.</p>
+                    <Disclosure
+                        title="File limits & privacy"
+                        className="upload-explanation"
+                    >
+                        <p>
+                            Up to 10,000 records. Your CSV is discarded after
+                            parsing; the normalized import lasts one hour, with
+                            retention during active work. Completed results are
+                            available for one hour after completion. Cleanup
+                            runs periodically and may retry deletion.
+                        </p>
+                        <Link to="/help#privacy">
+                            Storage, deletion & all limits
+                        </Link>
+                    </Disclosure>
+                </div>
             </div>
         </div>
     );
@@ -359,20 +411,20 @@ function Review({ id }: { id: string }) {
     const selectedWithImages = preview.products.filter(
         (p) => p.hasImages && selected.has(p.productId),
     ).length;
+    const importantWarnings = preview.diagnostics.filter(
+        (d) => d.code !== "NO_IMAGES",
+    );
     return (
         <div className="export-page container">
             <div className="page-intro">
                 <h1>Choose products</h1>
-                <p className="lead">
-                    Choose the products whose images you want to download.
-                </p>
             </div>
             <section
                 className="import-summary panel"
                 aria-label="Catalogue summary"
             >
                 <FileText size={24} />
-                <strong>Imported catalogue</strong>
+                <strong>{preview.fileName || "Shopify products.csv"}</strong>
                 <div>
                     {preview.counts.productCount}{" "}
                     {preview.counts.productCount === 1 ? "product" : "products"}{" "}
@@ -392,6 +444,15 @@ function Review({ id }: { id: string }) {
                     {busy === "replace" ? "Replacing…" : "Replace file"}
                 </button>
             </section>
+            {importantWarnings.length > 0 && (
+                <Notice>
+                    {importantWarnings.length}{" "}
+                    {importantWarnings.length === 1
+                        ? "catalogue warning"
+                        : "catalogue warnings"}
+                    . Check the marked products and catalogue notes.
+                </Notice>
+            )}
             <Disclosure
                 title="Catalogue notes"
                 count={preview.diagnostics.length}
@@ -482,7 +543,7 @@ function Review({ id }: { id: string }) {
                             <>
                                 {attempt
                                     ? "Retry export request"
-                                    : "Export images"}
+                                    : "Create ZIP"}
                                 <ArrowRight size={17} />
                             </>
                         )}
@@ -535,6 +596,7 @@ function Review({ id }: { id: string }) {
                                 }}
                             />
                             Select all eligible
+                            <span className="quiet">(whole catalogue)</span>
                         </label>
                         <button
                             className="text-button secondary-text"
@@ -579,16 +641,42 @@ function Review({ id }: { id: string }) {
                                         selection(next);
                                     }}
                                 />
+                                <PrivateImage
+                                    key={product.productId}
+                                    src={product.thumbnailUrl}
+                                    alt={`${product.title || product.handle}, representative image`}
+                                />
                                 <span className="product-content">
                                     <strong>
                                         {product.title || product.handle}
                                     </strong>
                                     <code>{product.handle}</code>
+                                    {preview.diagnostics.some(
+                                        (d) =>
+                                            d.productId === product.productId &&
+                                            d.code !== "NO_IMAGES",
+                                    ) && (
+                                        <span className="row-warning">
+                                            <Info size={14} /> Check catalogue
+                                            notes
+                                        </span>
+                                    )}
                                 </span>
                             </label>
-                            {!product.hasImages && (
-                                <span className="tag no-images">No images</span>
-                            )}
+                            <span
+                                className={
+                                    product.hasImages
+                                        ? "image-count"
+                                        : "image-count no-images"
+                                }
+                            >
+                                {product.hasImages
+                                    ? `${product.imageCount ?? ""} ${product.imageCount === 1 ? "image" : "images"}`
+                                    : "No images"}
+                                {!product.hasImages && (
+                                    <small>No image links in this CSV</small>
+                                )}
+                            </span>
                         </li>
                     ))}
                 </ul>
@@ -690,8 +778,26 @@ function JobView({
     const [dialogError, setDialogError] = useState<string | null>(null);
     const [cancelPending, setCancelPending] = useState(false);
     const [downloadStarted, setDownloadStarted] = useState(false);
+    const [resultCounts, setResultCounts] = useState<{
+        folders: number;
+        noImages: number;
+    } | null>(null);
+    const receiveResultCounts = useCallback(
+        (folders: number, noImages: number) =>
+            setResultCounts({ folders, noImages }),
+        [],
+    );
+    const [clockNow, setClockNow] = useState(Date.now);
+    const previewUnavailable = useCallback(() => {
+        setMissing(true);
+        remember(null);
+    }, []);
     const [reload, setReload] = useState(0);
     const lock = useRef(false);
+    useEffect(() => {
+        const timer = setInterval(() => setClockNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
     useEffect(() => {
         if (deleted || missing) return;
         const controller = new AbortController();
@@ -877,6 +983,8 @@ function JobView({
     const downloadable =
         job.downloadAvailable &&
         ["completed", "completed_with_errors"].includes(job.state);
+    const expired =
+        !!job.expiresAt && clockNow >= new Date(job.expiresAt).getTime();
     const title = {
         queued: "Your export is queued",
         downloading: "Collecting your images",
@@ -891,10 +999,10 @@ function JobView({
         downloading: "Downloading supported images into product folders.",
         packaging:
             "The image work is complete. The server is preparing the archive and reports.",
-        completed: "Your product folders and reports are ready to download.",
+        completed: "Your product images, organized and ready to keep.",
         completed_with_errors:
             job.failed > 0
-                ? "Available images are packed. Some sources could not be included."
+                ? "Some images couldn’t be downloaded. Your available images are ready."
                 : "Your images are packed. Server cleanup needs another attempt.",
         failed: api.errorText(
             new api.ApiError(job.errorCode ?? "SERVER_ERROR"),
@@ -904,23 +1012,75 @@ function JobView({
     }[job.state];
     const waiting = !done && (cancelPending || job.cancelRequested);
     return (
-        <div className="narrow job-page">
-            <div className="page-intro">
-                <div
-                    className={`outcome-icon ${downloadable ? "success" : ""}`}
-                >
-                    {done ? (
-                        downloadable ? (
-                            <Check size={28} />
+        <div
+            className={`narrow job-page ${downloadable ? "finished-job" : ""}`}
+        >
+            <div className={`page-intro ${downloadable ? "result-intro" : ""}`}>
+                <div className="result-heading">
+                    <div
+                        className={`outcome-icon ${downloadable && job.state === "completed" ? "success" : ""}`}
+                    >
+                        {done ? (
+                            downloadable ? (
+                                job.state === "completed" ? (
+                                    <Check size={28} />
+                                ) : (
+                                    <Info size={28} />
+                                )
+                            ) : (
+                                <FileText size={28} />
+                            )
                         ) : (
-                            <FileText size={28} />
-                        )
+                            <LoaderCircle className="spin" size={28} />
+                        )}
+                    </div>
+                    <h1>{title}</h1>
+                    {downloadable ? (
+                        <>
+                            <p>
+                                <span>
+                                    {job.summary
+                                        ? `${job.summary.archiveImageCount} ${job.summary.archiveImageCount === 1 ? "image" : "images"} in your ZIP`
+                                        : "Your product image archive"}
+                                </span>
+                                {resultCounts &&
+                                    ` · ${resultCounts.folders} ${resultCounts.folders === 1 ? "product folder" : "product folders"}`}
+                                {resultCounts &&
+                                    resultCounts.noImages > 0 &&
+                                    ` · ${resultCounts.noImages} ${resultCounts.noImages === 1 ? "product had" : "products had"} no images`}
+                            </p>
+                            <p className="quiet">{`framepack-export-${new Date(job.createdAt).toISOString().slice(0, 10)}.zip`}</p>
+                            {job.state === "completed_with_errors" && (
+                                <p className="result-warning">
+                                    {job.failed > 0
+                                        ? "Some images couldn’t be downloaded. See error details below."
+                                        : "Your images are packed. Server cleanup needs another attempt."}
+                                </p>
+                            )}
+                        </>
                     ) : (
-                        <LoaderCircle className="spin" size={28} />
+                        <p className="lead">{description}</p>
                     )}
                 </div>
-                <h1>{title}</h1>
-                <p className="lead">{description}</p>
+                {downloadable && (
+                    <div className="result-download">
+                        <button
+                            className="button primary download-button"
+                            disabled={!!busy || expired}
+                            onClick={() => void download()}
+                        >
+                            <Download size={20} />
+                            {expired
+                                ? "Export expired"
+                                : busy === "download"
+                                  ? "Checking availability…"
+                                  : "Download ZIP"}
+                        </button>
+                        <p className="quiet">
+                            <Availability value={job.expiresAt!} />
+                        </p>
+                    </div>
+                )}
             </div>
             {error && (
                 <>
@@ -939,103 +1099,17 @@ function JobView({
             >
                 {downloadable ? (
                     <>
-                        <div className="result-file">
-                            <span className="result-file-icon">
-                                <FolderArchive size={30} />
-                            </span>
-                            <div>
-                                <strong>Framepack.zip</strong>
-                                <p>
-                                    {job.summary
-                                        ? `${job.summary.archiveImageCount} ${job.summary.archiveImageCount === 1 ? "image" : "images"} in your ZIP`
-                                        : "Your product image archive"}
-                                </p>
-                            </div>
-                        </div>
-                        {job.failed > 0 && (
-                            <div className="partial-note">
-                                <Info size={18} />
-                                <p>
-                                    {job.failed}{" "}
-                                    {job.failed === 1
-                                        ? "image source could"
-                                        : "image sources could"}{" "}
-                                    not be downloaded. Your available images are
-                                    ready below.
-                                </p>
-                            </div>
-                        )}
-                        <div className="result-download">
-                            <button
-                                className="button primary download-button"
-                                disabled={!!busy}
-                                onClick={() => void download()}
-                            >
-                                <Download size={20} />
-                                {busy === "download"
-                                    ? "Checking availability…"
-                                    : "Download ZIP"}
-                            </button>
-                            <p className="quiet">
-                                Available until {formatDate(job.expiresAt!)}.
-                            </p>
-                        </div>
                         {downloadStarted && (
                             <Notice>
                                 Download requested. Check your browser’s
                                 downloads for progress and completion.
                             </Notice>
                         )}
-                        <section
-                            className="result-contents"
-                            aria-labelledby="contents-title"
-                        >
-                            <h2 id="contents-title">Inside your ZIP</h2>
-                            <ul>
-                                <li>
-                                    <Folder size={21} />
-                                    <div>
-                                        <strong>Product image folders</strong>
-                                        <p>
-                                            {job.summary
-                                                ? `${job.summary.archiveImageCount} exported image ${job.summary.archiveImageCount === 1 ? "file" : "files"}, grouped by product.`
-                                                : "Exported images, grouped by product."}
-                                        </p>
-                                    </div>
-                                </li>
-                                <li>
-                                    <FileText size={21} />
-                                    <div>
-                                        <code>manifest.csv</code>
-                                        <p>
-                                            Connects images to products and
-                                            explicit variant links.
-                                        </p>
-                                    </div>
-                                </li>
-                                <li>
-                                    <FileText size={21} />
-                                    <div>
-                                        <code>errors.csv</code>
-                                        <p>
-                                            {job.failed > 0
-                                                ? "Details of missing images and catalogue warnings."
-                                                : "Catalogue warnings and any image issues."}
-                                        </p>
-                                    </div>
-                                </li>
-                                <li>
-                                    <FileText size={21} />
-                                    <div>
-                                        <code>README.txt</code>
-                                        <p>
-                                            File naming and a guide to the
-                                            reports.
-                                        </p>
-                                    </div>
-                                </li>
-                            </ul>
-                        </section>
+                        <ResultPreview
+                            id={id}
+                            onUnavailable={previewUnavailable}
+                            onSummary={receiveResultCounts}
+                        />
                     </>
                 ) : (
                     <>
@@ -1119,7 +1193,11 @@ function JobView({
                             {Object.entries(job.summary.sourceErrorCounts).map(
                                 ([code, count]) => (
                                     <li key={code}>
-                                        <code>{code}</code> · {count} sources
+                                        <span>
+                                            {sourceErrorText(code)} · {count}{" "}
+                                            {count === 1 ? "source" : "sources"}
+                                        </span>{" "}
+                                        <code>{code}</code>
                                     </li>
                                 ),
                             )}
@@ -1131,8 +1209,9 @@ function JobView({
                             ))}
                         </ul>
                         <p className="quiet">
-                            Detailed file associations are in errors.csv and
-                            manifest.csv when a ZIP is available.
+                            {job.failed > 0
+                                ? "Check errors.csv for the missing links. If they have changed, export a fresh Shopify CSV and try again. Your available images are included in this ZIP."
+                                : "File and variant details are in manifest.csv. Any catalogue warnings are listed in errors.csv."}
                         </p>
                     </Disclosure>
                 )}
@@ -1189,8 +1268,52 @@ function JobView({
     );
 }
 function formatDate(value: string) {
-    return new Intl.DateTimeFormat("en", {
+    return new Intl.DateTimeFormat(undefined, {
         dateStyle: "medium",
         timeStyle: "short",
     }).format(new Date(value));
+}
+function sourceErrorText(code: string) {
+    return (
+        (
+            {
+                HTTP_ERROR: "The image host could not return an image",
+                INVALID_IMAGE_TYPE: "An image had an unsupported format",
+                IMAGE_TOO_LARGE: "An image exceeded the size limit",
+                REDIRECT_BLOCKED: "An image link redirected to another address",
+                DOWNLOAD_FAILED: "An image could not be downloaded",
+                DOWNLOAD_TIMEOUT: "An image took too long to respond",
+            } as Record<string, string>
+        )[code] ?? "An image could not be included"
+    );
+}
+
+function Availability({ value }: { value: string }) {
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 60_000);
+        return () => clearInterval(timer);
+    }, []);
+    const minutes = Math.max(
+        0,
+        Math.ceil((new Date(value).getTime() - now) / 60_000),
+    );
+    return (
+        <>
+            <span>
+                {minutes} {minutes === 1 ? "minute" : "minutes"} remaining
+            </span>
+            <br />
+            <time dateTime={value} title={new Date(value).toString()}>
+                Expires {formatDate(value)} ·{" "}
+                {
+                    new Intl.DateTimeFormat(undefined, {
+                        timeZoneName: "short",
+                    })
+                        .formatToParts(new Date(value))
+                        .find((part) => part.type === "timeZoneName")?.value
+                }
+            </time>
+        </>
+    );
 }

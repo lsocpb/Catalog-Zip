@@ -12,6 +12,7 @@ import { Header, Footer } from "./components";
 import { Landing, Help } from "./pages";
 import { Exporter } from "./Exporter";
 import "./styles.css";
+import "./redesign.css";
 
 export function App() {
     const location = useLocation();

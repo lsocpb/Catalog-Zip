@@ -119,10 +119,11 @@ Depends on: M4. Covers: F04, F10.
 
 Tasks:
 1. Per the explicit M5 brief, add Framepack landing and Help alongside upload/instructions, preview/selection, progress and result. English first. Complete GET /api/session before upload; send the mutation header, and reuse the export UUID header for request retries. Use the returned statusUrl for recovery/polling.
-2. Explicit warnings for no-image products and blocked URLs; safe default selects products with image references. API M4 exposes catalogue counts and IDs, not selected-source totals, per-product image counts or an exact plan. Show those server totals and the selected-ID count; label the tree as an example rather than inventing selected image counts or adding a preview contract for decoration.
-3. Poll job endpoint and stop on terminal states; show partial and total failure correctly; provide cancel, download and delete actions.
-4. Accessible focus/error/status behaviors; loading/empty/network failure states. No fabricated ETA, no remote thumbnail loading.
-5. Playwright E2E using deterministic local transport fixtures, plus manual inspection at desktop and narrow viewport.
+2. Explicit warnings for no-image products and blocked URLs; safe default selects products with image references. Approved M5 redesign extends import DTO with safe upload basename and Core-derived per-product image count, plus bounded owned representative-image endpoints. Review preserves selection through search/pages and provides an accessible sticky action bar. Counts are planned entries, not download promises.
+3. Approved preview extension: an ephemeral bounded import cache uses M2 downloader safeguards and storage reservations. Completed previews inspect actual ZIP entries under download leases, with opaque image IDs and bounded streaming; no additional retained copies or frontend planner. Test ownership, expiry/delete, traversal/URL rejection, limits/deduplication, failure isolation, cleanup/restart and ZIP/index consistency. Update SPEC/API/ADR and verify all five requested viewport sizes. Earlier no-thumbnail/no-content-preview restriction is superseded only by this approved scope.
+4. Poll job endpoint and stop on terminal states; show partial and total failure correctly; provide cancel, download and delete actions.
+5. Accessible focus/error/status behaviors; loading/empty/network failure states. No fabricated ETA or direct source-image requests in the browser.
+6. Playwright E2E using deterministic local transport fixtures, plus manual inspection at desktop and narrow viewport.
 
 DoD: clean start → upload → selection → valid ZIP; partial failure and expiry visible without devtools. No frontend-only ownership, limit or payment enforcement.
 

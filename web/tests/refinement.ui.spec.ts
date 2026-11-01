@@ -1,33 +1,17 @@
 import { test, expect } from "@playwright/test";
 import { job, mockApi } from "./fixtures";
 
-test("hero shows local example photos and a secondary, keyboard-operated folder tree", async ({
+test("hero demonstrates CSV to folders with no photos inside the archive", async ({
     page,
 }) => {
     await page.goto("/");
-    const example = page.getByRole("figure", {
-        name: "Example of organized product photos",
-    });
-    await expect(example.locator("img")).toHaveCount(3);
-    expect(
-        await example
-            .locator("img")
-            .evaluateAll((images) =>
-                images.every(
-                    (image) =>
-                        image instanceof HTMLImageElement &&
-                        image.complete &&
-                        image.naturalWidth > 0 &&
-                        new URL(image.src).origin === location.origin,
-                ),
-            ),
-    ).toBe(true);
-    await expect(example.getByLabel("Example ZIP structure")).not.toBeVisible();
-    await example.locator("summary").focus();
-    await page.keyboard.press("Enter");
-    await expect(example.getByLabel("Example ZIP structure")).toBeVisible();
-    await page.keyboard.press("Space");
-    await expect(example.getByLabel("Example ZIP structure")).not.toBeVisible();
+    await expect(page.locator(".transformation")).toContainText(
+        "shopify-products.csv",
+    );
+    await expect(page.locator(".archive img")).toHaveCount(0);
+    await expect(page.locator(".demo-tree")).toContainText(
+        "linen-overshirt_01.jpg",
+    );
 });
 
 test("review has 10 rows and keeps technical details inside accessible disclosures", async ({
@@ -57,7 +41,7 @@ test("review has 10 rows and keeps technical details inside accessible disclosur
         await page
             .locator(".review-actions")
             .evaluate((element) => getComputedStyle(element).position),
-    ).toBe("static");
+    ).toBe("sticky");
 });
 
 test("result prioritizes actual archive image count and never substitutes source counters or an example plan", async ({

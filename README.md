@@ -1,10 +1,20 @@
 # Framepack / CatalogZip
 
-Local M0–M5 prototype: Framepack is the React interface for CatalogZip's CSV image exporter. Landing, Help and the complete upload → selection → export → download flow use the existing anonymous-session HTTPS API. Internal project and CLI names remain CatalogZip. Upload/preview perform no image HTTP/DNS requests. This is not a public beta; public hosting is outside this implementation.
+Local M0–M5 prototype: Framepack is the React interface for CatalogZip's CSV image exporter. Landing, Help and the complete upload → selection → export → download flow use the anonymous-session HTTPS API. Internal project and CLI names remain CatalogZip. CSV parsing is offline; the approved redesign adds bounded, owned lazy product thumbnails and a real archive tree/gallery. This is not a public beta; public hosting is outside this implementation.
 
 ## Framepack frontend (M5)
 
 Use Node **20.19+ in the 20.x line, or 22.12+**, and npm (verified: Node 20.19.5 / npm 10.8.2). Dependencies are pinned in one `web/package-lock.json`. Prepare HTTPS from the repository root:
+
+The pinned .NET SDK is **10.0.201**. This workspace also has a private local SDK under ignored `.artifacts/m5-redesign/dotnet/`; to use it instead of installing the matching system SDK, run the following in each PowerShell terminal before the commands below:
+
+```powershell
+$env:DOTNET_ROOT = Join-Path (Get-Location) '.artifacts/m5-redesign/dotnet'
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+dotnet --version
+```
+
+On a fresh checkout install the pinned SDK normally. The ignored local installation is not part of the repository.
 
 ```powershell
 dotnet dev-certs https --trust
@@ -65,11 +75,11 @@ Playwright starts/reuses HTTPS host 7241. The proxy check starts/reuses API 7240
 
 Ignored artifacts: `.artifacts/m5/`; backend TRX: `.artifacts/m5-test-results/`. Captures cover 390×844, 768×1024, 1366×768 and 1440×900. [M5 report](docs/M5_REPORT.md) and [STATUS](docs/STATUS.md) record actual results and limitations.
 
-The archive tree is explicitly an **example**: API preview exposes no exact plan, per-product image counts or selected-source totals. Select all eligible applies to all catalogue products with references, independently of search. No-image products can be included for manifest records in mixed exports. Session storage holds only resource IDs, selected IDs and pending idempotent requests; no cookie/CSRF secret is read or stored. Closing a tab loses these hints; resource URLs still work within the same valid cookie session.
+Landing/review structures are explicitly **examples**. Finished results show actual ZIP entries and a separate image gallery. Per-product counts come from Core planned images; failures can reduce final files. Select all eligible applies to all catalogue products with references, independently of search. No-image products can be included for manifest records in mixed exports. Session storage holds only resource IDs, selected IDs and pending idempotent requests; no cookie/CSRF secret is read or stored. Closing a tab loses these hints; resource URLs still work within the same valid cookie session.
 
 Downloads use a native authenticated transfer after a status check. The UI reports the request, not transfer completion; expiry/deletion can race the native request. Check browser downloads and refresh status if unavailable.
 
-The focused M5 UI refinement uses a labelled photo/folder example on the landing (local licensed assets, provenance in `web/public/demo/SOURCES.md`), ten-product review pages and shared accessible disclosures. The result foregrounds the actual archived image count, Download ZIP and availability; its contents summary lists guaranteed output categories, without inventing an entry preview. Before/after browser captures and measurements are in ignored `.artifacts/m5-refinement/`; see [refinement report](docs/M5_REFINEMENT.md).
+The M5 redesign uses a labelled animated CSV → folder → ZIP demonstration with no photographs in the archive window, ten-product pages and a sticky selection bar. Upload includes a public synthetic sample; provenance is in `web/public/SAMPLE.md`. Visible thumbnails use protected API routes, never direct source URLs. Defaults: 1 MiB/image, 32 MiB ephemeral shared cache, two source fetches, one attempt and ten seconds; failures use placeholders without disabling exports. Result gallery streams existing ZIP entries with leases, no extraction or extra retained copies. See [API limits](docs/API.md), [redesign report](docs/M5_REDESIGN.md) and [STATUS](docs/STATUS.md). Screenshots: ignored `.artifacts/m5-redesign/`; backend TRX: `.artifacts/m5-redesign-test-results/`. Schema 1→2 migration adds only the safe upload basename. SDK 10.0.201 is required by global.json; this task also verified a local install in ignored `.artifacts/m5-redesign/dotnet/` when the system SDK differed.
 
 ## Setup and checks
 

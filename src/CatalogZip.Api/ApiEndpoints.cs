@@ -26,11 +26,13 @@ public static class ApiEndpoints
         });
         app.MapPost("/api/imports", async (HttpContext context, UploadReader uploads, Lifecycle lifecycle) =>
         {
-            var catalogue = await uploads.ReadAsync(context.Request);
-            var row = await lifecycle.AddImportAsync(Session(context), catalogue);
+            var upload = await uploads.ReadAsync(context.Request);
+            var row = await lifecycle.AddImportAsync(Session(context), upload.Catalogue, upload.FileName);
             return Results.Created($"/api/imports/{row.Id}", Preview(row));
         });
         app.MapGet("/api/imports/{id}", async (string id, HttpContext context, Lifecycle lifecycle) => Results.Ok(Preview(await lifecycle.ImportAsync(Session(context), id))));
+        app.MapGet("/api/imports/{id}/products/{productId}/preview", async (string id, string productId, HttpContext context, Lifecycle lifecycle, ImportPreviews previews) =>
+            await previews.ServeAsync(Session(context), id, productId, context, lifecycle));
         app.MapDelete("/api/imports/{id}", async (string id, HttpContext context, Lifecycle lifecycle) =>
         {
             await lifecycle.DeleteImportAsync(Session(context), id);
@@ -76,6 +78,13 @@ public static class ApiEndpoints
             return Results.NoContent();
         });
         app.MapGet("/api/exports/{id}/download", DownloadAsync);
+        app.MapGet("/api/exports/{id}/contents", async (string id, HttpContext context, Lifecycle lifecycle, ArchivePreviewService previews) =>
+        {
+            if (context.Request.Query.Count != 0) { throw new ApiException(400, "INVALID_REQUEST"); }
+            return Results.Ok(await previews.ContentsAsync(Session(context), id, lifecycle));
+        });
+        app.MapGet("/api/exports/{id}/images/{fileId}", async (string id, string fileId, HttpContext context, Lifecycle lifecycle, ArchivePreviewService previews) =>
+            await previews.ImageAsync(Session(context), id, fileId, context, lifecycle));
     }
 
     private static string Session(HttpContext context) => (string)context.Items["session"]!;
@@ -84,14 +93,25 @@ public static class ApiEndpoints
     {
         var catalogue = Lifecycle.Decode<Catalogue>(row.CatalogueJson);
         var plan = ExportPlanner.Create(catalogue);
+        var planned = plan.Products.ToDictionary(p => p.ProductId, StringComparer.Ordinal);
         return new
         {
             importId = row.Id,
+            fileName = row.FileName,
             expiresAt = DateTimeOffset.FromUnixTimeMilliseconds(row.Expires),
             catalogue.ParsedRecordCount,
             catalogue.IsPartial,
             counts = plan.CatalogueCounts,
-            products = catalogue.Products.Select(p => new { productId = p.Id, p.Handle, p.Title, p.Skus, p.HasImages }),
+            products = catalogue.Products.Select(p => new
+            {
+                productId = p.Id,
+                p.Handle,
+                p.Title,
+                p.Skus,
+                p.HasImages,
+                imageCount = planned[p.Id].Images.Count,
+                thumbnailUrl = p.HasImages ? $"/api/imports/{row.Id}/products/{p.Id}/preview" : null
+            }),
             diagnostics = plan.Diagnostics.Select(d => new { d.Severity, d.Code, d.Message, d.ProductId, d.SourceRecord }),
         };
     }
@@ -105,7 +125,7 @@ public static class ApiEndpoints
         using var abort = linked.Token.Register(context.Abort);
         context.Response.ContentType = "application/zip";
         context.Response.ContentLength = lease.Stream.Length;
-        context.Response.Headers.ContentDisposition = "attachment; filename=Framepack.zip";
+        context.Response.Headers.ContentDisposition = $"attachment; filename={lease.FileName}";
         try { await lease.Stream.CopyToAsync(context.Response.Body, linked.Token); }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { context.Abort(); }
         catch (IOException) { context.Abort(); }

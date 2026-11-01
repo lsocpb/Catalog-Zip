@@ -15,6 +15,7 @@ public sealed class ImportRow
     public long Created { get; set; }
     public long Expires { get; set; }
     public string CatalogueJson { get; set; } = "";
+    public string FileName { get; set; } = "Shopify products.csv";
 }
 
 public sealed class JobRow

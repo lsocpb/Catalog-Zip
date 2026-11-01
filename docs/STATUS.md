@@ -2,44 +2,51 @@
 
 ## Current milestone/task
 
-**Focused M5 UI/UX refinement implemented and verified locally; ready for review, not independently accepted.** Scope and evidence: `docs/M5_REFINEMENT.md`. No API/security/Core/CLI changes, M6, commit or deployment. The initial untracked `web/.local/` remains untouched. Independent M4 R001–R006 re-review remains outstanding.
+Result-page refinement: compact download header, linked folder filters and paginated contained-image gallery with keyboard-accessible image dialog. The stable archive name uses the job's UTC creation date consistently in the UI, metadata and Content-Disposition. Typecheck, lint, build, 27 UI tests, 5 backend E2E and 13 API preview tests passed; Playwright MCP inspected 390x844, 768x1024, 1366x768, 1440x900 and 1920x1080. Screenshots: `.artifacts/result-page-refinement/` (before at 1440, after at all five sizes). Session, ownership, CSRF, Origin, lease and cleanup rules remain unchanged.
+
+Upload help refinement: grouped sample and Shopify instructions, with retention details in the existing disclosure. Verified at 390x844 and 1440x900; frontend typecheck, lint, build and UI tests were run. Other M5 changes remain in the working tree.
+
+**M5 redesign and approved owned previews implemented and verified locally; ready for review, not independently accepted.** See `docs/M5_REDESIGN.md`. No M6, commit, push or deployment. Working tree was clean at task start; index remains unchanged. Independent M4 R001-R006 re-review remains separate.
 
 ## Completed behavior
 
-- Existing M5 flow/session/CSRF/ownership/idempotency/native download/cancel/delete/recovery remains functional. No second parser/planner or image-serving endpoint.
-- Measured scale at browser zoom100%: root/body16px, hero64px, rows16px, support14px, primary controls48px, compact44px. Landing1200px/review1160px; focused upload/result720/760px. No CSS zoom/scale.
-- Landing shows local licensed illustrative product photos connected to folders and ZIP inside the light archive signature. Secondary compact tree; provenance in `web/public/demo/SOURCES.md`.
-- Upload keeps one main action, refined proportions and shared folder icon; secondary limits/privacy fold into an explanation. Review uses ten rows/page, preserved selection/mixed checkbox, quieter rows, folded source/SKU notes and catalogue-wide select-all explanation. Main action stays in flow above the list.
-- One accessible native disclosure component for FAQ/upload/catalogue/selection/example/result details. Result prioritizes actual archive image count, ZIP/download/deadline and guaranteed content/report categories. Source counters are secondary; no fictional entry list or permanent technical download disclaimer.
-- DESIGN/README updated. Before/after evidence and API-preview proposal are in `docs/M5_REFINEMENT.md`. PRODUCT.md is absent in the current checkout despite the historical M5 status claim; it was searched for, not recreated as a competing specification.
+- Light folder/frame identity, self-hosted Inter, root 16/body 17px, task headings 32-40px, hero up to 64px and 48px controls. Landing demonstrates labelled CSV to folders to ZIP with reduced-motion-safe animation. Archive windows contain only files/folders and decorative dots; images live separately.
+- Whole-zone click/drop/native upload and public synthetic sample through the regular API. Review shows actual filename, Core counts, protected lazy thumbnails, important warnings and no-image reasons. Search/page 10 preserve mixed selection. Top sticky actions reserve normal-flow space and keyboard clearance.
+- Actual ZIP tree and separate paged gallery, native authenticated download, relative/browser-locale exact expiry, readable partial errors, cancel/delete/refresh/recovery.
+- Minimal owned preview endpoints reuse M2 downloader before export and existing ZIP leases afterwards. Bounded cache/rates/bytes/time/concurrency/storage reservations; no arbitrary URLs/paths, direct source images, extraction or extra retained copies. Core/CLI and security behavior remain intact. Schema 1 to 2 adds safe upload basename.
+- SPEC/plan/API/OpenAPI/README/PRODUCT/DESIGN and ADR 0007 document the approved scope change.
 
 ## Verification commands/results
 
-Executed for this refinement on Windows, with unchanged existing browser-host binary and runtime10.0.14:
+Executed on Windows using pinned SDK 10.0.201 installed in ignored `.artifacts/m5-redesign/dotnet/`, Node 20.19.5/npm 10.8.2 and Chromium.
 
 | Check | Result |
 |---|---|
-| `npm run typecheck` / `npm run lint` / `npm run build` | PASS; known upstream use-client notices remain nonfatal |
-| `npm test` |22 PASS; includes six new refinement regressions and axe with zero reported violations on tested pages/dialog |
-| `npm run test:e2e` |5 PASS, actual HTTPS API/Core/SQLite/files/ZIP with controlled source transport |
-| `npm run test:visual` |8 PASS: four refinement sizes plus four original M5 sizes |
-| Refinement before/after capture |24 screenshots per phase, plus computed-style JSON; no horizontal overflow |
-| Impeccable detector |`[]`, `.artifacts/m5-refinement/impeccable-detect.json` |
-| Isolated design/technical critique |No confirmed material findings; mobile Back-button height corrected |
-| `git -c safe.directory=C:/Users/socik/Documents/catalogzip diff --check` |PASS; index unchanged |
+| `npm ci` | PASS; zero audit vulnerabilities |
+| `npm run typecheck`, `npm run lint`, `npm run build` | PASS; upstream use-client notices nonfatal |
+| `npm test` | 25 PASS, including axe and preview/selection/focus/recovery |
+| `npm run test:e2e` | 5 PASS, actual HTTPS API/Core/SQLite/files/ZIP and metadata equality |
+| `npm run test:visual` | 13 PASS, including five real-backend viewport matrices |
+| `npm run test:proxy` | 1 PASS, real HTTPS Vite/cookie/Origin/CSRF |
+| `dotnet restore CatalogZip.slnx --locked-mode` | PASS |
+| `dotnet build CatalogZip.slnx --no-restore` | PASS; zero warnings/errors |
+| `dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m5-redesign-test-results` | 317 PASS: 226 Core/CLI + 91 API, including 13 new preview cases |
+| `dotnet format CatalogZip.slnx --verify-no-changes --no-restore` | PASS |
+| Impeccable detector/hook | No deterministic findings; detector `[]` |
+| `git diff --check` with local safe.directory option | PASS; index unchanged |
 
-Chromium/Playwright inspected landing, upload, review, expanded details, full and partial result at390×844,1366×768,1440×900,1920×1080. MCP reset zoom and checked computed sizes, loaded local photos/font and console. Evidence: `.artifacts/m5-refinement/{before,after}/`. Keyboard disclosures, selection, missing download preflight, actual archive-vs-source counts and desktop scale have repeatable tests.
+MCP and repeatable captures verified **390x844, 768x1024, 1366x768, 1440x900, 1920x1080**: landing, upload/error, review/details, processing/cancelled, full/partial result, dialog and Help. Zoom/visual scale 1, DPR about 1, loaded Inter/icons, no document overflow, visible sticky focus. Final MCP console: zero errors/warnings. Production refresh works; API misses remain problem JSON.
 
-**Environment limitation:** global.json requires SDK10.0.201; only10.0.403 is installed in its major line. A fresh dotnet run/build could not use the pinned SDK. The existing `tests/e2e/bin/Debug/net10.0/Framepack.BrowserHost.exe` successfully served the newly built frontend without changing SDK/security settings. Full .NET checks were not rerun for this UI-only task. Historical M5 baseline:304 passing .NET tests (226Core/CLI+78API), locked restore/build/format, npm ci/audit/proxy checks; see `docs/M5_REPORT.md` and M4 fixes report. Do not treat those historical checks as new executions.
+Evidence: `.artifacts/m5-redesign/before-*.png` (1440 baseline), `after/` (55 screenshots + five measurements), MCP console/network logs; backend TRX in `.artifacts/m5-redesign-test-results/`. Tests use synthetic data and controlled local image transport, without Shopify/Internet. Restart the isolated harness between repeated large matrices to avoid the unchanged hourly IP quota.
+
+A separate Impeccable finish reviewer inspected all 55 captures, then reopened 30 affected captures and scored five fixes resolved: sticky obstruction, upload spacing, small supporting type, partial-error copy/count grammar and a capture focus artifact. Its SHIP verdict is limited to that internal correction pass; it is not independent acceptance.
 
 ## Known gaps/blockers
 
-No UI implementation blocker. A fresh backend build needs the pinned SDK installed. Manual screen-reader, physical-device, Firefox/WebKit, Linux/macOS and beta/load validation remain unverified.
+No implementation or verification blocker. Oversized/unavailable import previews use placeholders without affecting export. Result thumbnails stream original validated bytes without resizing/full-decoding promises. Native transfer completion and post-preflight failures remain browser-managed. New requests enforce server expiry/delete; previously received bytes cannot be revoked.
 
-M4 API exposes no per-product image count, exact plan or actual archive entry list. UI uses honest summary data and an explicitly labelled example. Internal PlanJson lacks final downloaded extensions/successes; a bounded owned content index generated at publication or from the server-side ZIP directory is proposed only in the refinement report. No source URLs or private storage are exposed.
-
-Native download errors after a successful preflight remain browser-managed; the UI never claims transfer completion. Existing session-storage/new-tab recovery, private-root and SQLite/cleanup/forensic-erasure limitations remain unchanged. Launcher/hook reported existing context/sidecar drift; ignored .impeccable files were not silently repaired.
+Physical devices, manual screen readers, Firefox/WebKit, Linux/macOS, sustained load and public-beta readiness remain unverified. Existing private-root/SQLite cleanup/forensic-erasure limits remain. No instant erasure claim or independent acceptance.
 
 ## Next concrete action
 
-Review the focused changes and before/after evidence against `docs/M5_REFINEMENT.md`; decide separately whether exact output contents warrant the proposed API extension. Finish outstanding independent M5/M4 reviews before any separately authorized M6 work. No automatic commit or deployment.
+Review redesign evidence, ADR 0007/API bounds, cache/lease/storage paths and migration. Complete outstanding independent M4/M5 review before separately authorized M6 work. No automatic commit or deployment.

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { importFile, job, mockApi, preview } from "./fixtures";
 
-test("drag and drop accepts one CSV without fetching image thumbnails", async ({
+test("drag and drop accepts one CSV without direct source-image requests", async ({
     page,
 }) => {
     const imageRequests: string[] = [];
@@ -105,9 +105,7 @@ test("selection spans pages and filters; select all uses the whole catalogue and
     await expect(page.getByText("26 products selected")).toBeVisible();
     await page.reload();
     await expect(page.getByText("26 products selected")).toBeVisible();
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await expect(
         page.getByRole("button", { name: "Download ZIP" }),
     ).toBeVisible();
@@ -152,7 +150,7 @@ test("catalogue without images cannot start an export", async ({ page }) => {
         .getByRole("checkbox", { name: "Include Product without images" })
         .check();
     await expect(
-        page.getByRole("button", { name: "Export images", exact: true }),
+        page.getByRole("button", { name: "Create ZIP", exact: true }),
     ).toBeDisabled();
 });
 
@@ -162,7 +160,7 @@ test("uncertain network acceptance keeps the idempotency key across refresh", as
     const state = await mockApi(page, { dropStart: true });
     await page.goto("/imports/import-1");
     await page
-        .getByRole("button", { name: "Export images", exact: true })
+        .getByRole("button", { name: "Create ZIP", exact: true })
         .dblclick();
     await expect(
         page.getByRole("button", { name: "Retry export request" }),
@@ -257,7 +255,7 @@ test("missing result clears recovery context and offers a new upload", async ({
     ).toBeVisible();
     await page.getByRole("link", { name: "Upload another CSV" }).click();
     await expect(
-        page.getByRole("heading", { name: "Upload your Shopify CSV" }),
+        page.getByRole("heading", { name: "Upload your CSV" }),
     ).toBeVisible();
 });
 
@@ -305,12 +303,10 @@ test("admission errors keep selection and permit an explicit retry", async ({
             body: JSON.stringify({ code: "QUEUE_FULL" }),
         }),
     );
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("queue is full");
     await expect(
-        page.getByRole("button", { name: "Export images", exact: true }),
+        page.getByRole("button", { name: "Create ZIP", exact: true }),
     ).toBeEnabled();
     await expect(page.getByText("25 products selected")).toBeVisible();
 });

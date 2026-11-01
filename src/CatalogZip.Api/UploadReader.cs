@@ -9,7 +9,7 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
 {
     private readonly SemaphoreSlim slots = new(2);
 
-    public async Task<Catalogue> ReadAsync(HttpRequest request)
+    public async Task<UploadedCatalogue> ReadAsync(HttpRequest request)
     {
         if (!await slots.WaitAsync(0, request.HttpContext.RequestAborted)) { throw new ApiException(429, "UPLOAD_BUSY"); }
         try
@@ -18,8 +18,8 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
             { throw new ApiException(400, "INVALID_UPLOAD"); }
             var boundary = HeaderUtilities.RemoveQuotes(type.Boundary).Value;
             if (string.IsNullOrEmpty(boundary) || boundary.Length > 70) { throw new ApiException(400, "INVALID_UPLOAD"); }
-            using var csv = await ReadMultipartAsync(request, boundary);
-            return CsvCatalogueReader.Read(csv, options.Export.MaximumRecords, request.HttpContext.RequestAborted);
+            var (csv, fileName) = await ReadMultipartAsync(request, boundary);
+            using (csv) { return new UploadedCatalogue(CsvCatalogueReader.Read(csv, options.Export.MaximumRecords, request.HttpContext.RequestAborted), fileName); }
         }
         catch (CatalogueInputException ex) { throw new ApiException(ex.Code == "LIMIT_EXCEEDED" ? 413 : 400, ex.Code); }
         finally { slots.Release(); }
@@ -27,7 +27,7 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
 
     // Only request-body/multipart IO is mapped to a client error. Parsing and
     // persistence run outside this boundary; no filesystem write occurs here.
-    private async Task<MemoryStream> ReadMultipartAsync(HttpRequest request, string boundary)
+    private async Task<(MemoryStream Csv, string FileName)> ReadMultipartAsync(HttpRequest request, string boundary)
     {
         var csv = new MemoryStream();
         try
@@ -50,7 +50,10 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
             // Drain epilogue as well: the envelope has its own actual-read budget.
             while (await body.ReadAsync(buffer, request.HttpContext.RequestAborted) != 0) { }
             csv.Position = 0;
-            return csv;
+            var name = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName).Value ?? "Shopify products.csv";
+            name = name.Replace('\\', '/').Split('/')[^1];
+            name = new string(name.Where(c => !char.IsControl(c)).Take(240).ToArray()).Trim();
+            return (csv, string.IsNullOrWhiteSpace(name) ? "Shopify products.csv" : name);
         }
         catch (Exception exception) when ((exception is IOException or InvalidDataException) && !request.HttpContext.RequestAborted.IsCancellationRequested)
         {
@@ -62,6 +65,8 @@ public sealed class UploadReader(ApiOptions options) : IDisposable
 
     public void Dispose() => slots.Dispose();
 }
+
+public sealed record UploadedCatalogue(Catalogue Catalogue, string FileName);
 
 internal sealed class BoundedReadStream(Stream inner, long limit) : Stream
 {

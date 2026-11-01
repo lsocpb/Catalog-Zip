@@ -10,7 +10,7 @@ test("real HTTPS API: Landing → CSV → review → export → native ZIP downl
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/");
-    await page.getByRole("link", { name: "Open exporter" }).first().click();
+    await page.getByRole("link", { name: "Upload your CSV" }).first().click();
     await importFile(page);
     await expect(
         page.getByRole("heading", { name: "Choose products" }),
@@ -27,9 +27,21 @@ test("real HTTPS API: Landing → CSV → review → export → native ZIP downl
     );
     await page.reload();
     await expect(page.getByText("1 product selected")).toBeVisible();
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await expect
+        .poll(() =>
+            page
+                .locator(".product-row img")
+                .evaluateAll(
+                    (images) =>
+                        images.length === 1 &&
+                        images.every(
+                            (image) =>
+                                (image as HTMLImageElement).naturalWidth > 0,
+                        ),
+                ),
+        )
+        .toBe(true);
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await expect(
         page.getByRole("button", { name: "Download ZIP" }),
     ).toBeVisible();
@@ -40,9 +52,46 @@ test("real HTTPS API: Landing → CSV → review → export → native ZIP downl
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download ZIP" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("Framepack.zip");
+    const displayedName = await page
+        .locator(".result-heading .quiet")
+        .innerText();
+    expect(download.suggestedFilename()).toMatch(
+        /^framepack-export-\d{4}-\d{2}-\d{2}\.zip$/,
+    );
+    expect(download.suggestedFilename()).toBe(displayedName);
     expect(await download.failure()).toBeNull();
     const zip = unzipSync(await readFile((await download.path())!));
+    const contents = await page.request.get(
+        `${new URL(page.url()).pathname.replace("/exports/", "/api/exports/")}/contents`,
+    );
+    const index = await contents.json();
+    expect(index.fileName).toBe(displayedName);
+    expect(
+        [
+            ...index.folders.flatMap((folder: { files: { path: string }[] }) =>
+                folder.files.map((file) => file.path),
+            ),
+            ...index.reports.map((report: { name: string }) => report.name),
+        ].sort(),
+    ).toEqual(Object.keys(zip).sort());
+    await expect(page.getByLabel("Actual ZIP contents")).toContainText(
+        "linen-overshirt_01.png",
+    );
+    await page.locator(".result-gallery").scrollIntoViewIfNeeded();
+    await expect
+        .poll(() =>
+            page
+                .locator(".result-gallery img")
+                .evaluateAll(
+                    (images) =>
+                        images.length === 1 &&
+                        images.every(
+                            (image) =>
+                                (image as HTMLImageElement).naturalWidth > 0,
+                        ),
+                ),
+        )
+        .toBe(true);
     expect(Object.keys(zip).sort()).toEqual([
         "README.txt",
         "errors.csv",
@@ -83,7 +132,7 @@ test("real API rejects invalid CSV and all-no-image selection", async ({
     ).toBeVisible();
     await page.getByRole("checkbox", { name: "Include Empty product" }).check();
     await expect(
-        page.getByRole("button", { name: "Export images", exact: true }),
+        page.getByRole("button", { name: "Create ZIP", exact: true }),
     ).toBeDisabled();
 });
 
@@ -96,9 +145,7 @@ test("real partial result includes good image and a 404 report", async ({
         "Handle,Title,Image Src,Image Position\nlinen,Linen,https://cdn.shopify.com/good,1\nlinen,Linen,https://cdn.shopify.com/bad,2\nempty,No image,,",
     );
     await page.getByRole("checkbox", { name: "Include No image" }).check();
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await expect(
         page.getByRole("heading", { name: "Your ZIP is ready" }),
     ).toBeVisible();
@@ -120,9 +167,7 @@ test("real cancellation and refresh preserve backend terminal state", async ({
         page,
         "Handle,Title,Image Src\nslow,Slow product,https://cdn.shopify.com/slow",
     );
-    await page
-        .getByRole("button", { name: "Export images", exact: true })
-        .click();
+    await page.getByRole("button", { name: "Create ZIP", exact: true }).click();
     await page
         .getByRole("button", { name: "Cancel export", exact: true })
         .click();
