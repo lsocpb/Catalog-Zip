@@ -174,6 +174,7 @@ public sealed class PreviewTests
         Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync(url)).StatusCode);
         var contents = await a.GetFromJsonAsync<ArchiveContents>(url);
         using var download = await a.GetAsync($"/api/exports/{id}/download");
+        Assert.Equal(download.Content.Headers.ContentLength, contents!.ArchiveBytes);
         Assert.Equal(contents!.FileName, download.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
         Assert.Equal($"framepack-export-{DateTimeOffset.FromUnixTimeMilliseconds((await app.JobsAsync()).Single(j => j.Id == id).Created):yyyy-MM-dd}.zip", contents.FileName);
         Assert.Equal(contents.FileName, (await a.GetFromJsonAsync<ArchiveContents>(url))!.FileName);

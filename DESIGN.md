@@ -126,7 +126,7 @@ components:
 
 A calm, precise system makes the export mechanism visible through a light archive, clear hierarchy and restrained blue actions. White framed surfaces sit on an almost-white neutral canvas; graphite text, fine borders and whitespace carry most of the structure.
 
-The folder and archive frame form the recurring identity. An archive window contains folders, file names and reports; product images appear in catalogue thumbnails and a separate result gallery. The landing demonstrates a CSV becoming organized files through a short, once-only animation. Preserve Inter, the light graphite-gray-blue palette and the three decorative archive dots when extending the system.
+The folder and archive frame form the recurring identity. The landing's archive window contains folders and file names; the result instead groups protected images directly under their actual product folders. The landing demonstrates a CSV becoming organized files through a short, once-only animation. Preserve Inter, the light graphite-gray-blue palette and the three decorative archive dots on the landing.
 
 This record extracts the shipped cascade in `web/src/styles.css` followed by `web/src/redesign.css`, and the shared React components. Product semantics and preview contracts belong to [SPEC](docs/SPEC.md) and [API](docs/API.md); this file defines their visual expression. Route modes and composition remain in surface briefs.
 
@@ -184,7 +184,7 @@ The reused spacing rhythm is recorded in frontmatter. Container maxima are `1200
 
 Review reserves the action bar in the DOM before the product list. It sticks `12px` from the viewport top (`8px` on mobile), with an opaque white background, border and restrained shadow. Its minimum height is `82px`; interactive review elements have `scroll-margin-block: 160px 24px` to protect keyboard focus. The mobile bar keeps the selection count and primary action on one row; the file-replacement action remains above it.
 
-At `1000px`, gaps reduce, the review toolbar wraps and result galleries change from three to two columns. At `760px`, major columns stack, export progress gets its own header row, search gets a full row and product rows stack image counts beneath the product label. The result tree sits above a two-column gallery. Long titles, handles, paths and diagnostics wrap; the tree scrolls internally with a `480px` maximum height (`380px` on mobile). Footer content remains in document flow.
+At `1000px`, gaps reduce and the review toolbar wraps. At `760px`, major columns stack, export progress gets its own header row, search gets a full row and product rows stack image counts beneath the product label. Result groups use a two-column image grid on mobile. Long titles, handles, paths and diagnostics wrap; the result has one document scroll. Footer content remains in document flow.
 
 **The Reflow Rule.** Preserve readable content and operable controls by stacking at narrow widths. Keep the sticky review bar in its reserved position above the list and preserve focus scroll clearance.
 
@@ -237,13 +237,13 @@ Tags are compact bordered canvas labels. EXAMPLE identifies illustrative archive
 
 The white framed ZIP window has a compact title bar and three decorative dots. Its contents are folders, file names and reports; folder icons are blue and file icons neutral. The landing labels its demonstration EXAMPLE, places a separate CSV ticket above it and ends the frame with a quiet ready line. Review uses one compact example tree directly in its disclosure, without another card or merchant-specific names.
 
-Completed results use a compact heading and download row. The real folder/file tree occupies about 35% of the preview on desktop; its sibling gallery occupies the remainder and comes first on mobile. Folder chevrons expand file lists separately from folder-name filters. Actual names and counts come from the contents service. See SPEC and API for ownership, availability and failure semantics.
+Completed results use a compact heading and download row. One searchable view groups images beneath their actual product and folder names, with no separate tree or image pagination. A compact download bar appears only after the primary action leaves the viewport; the layout reserves room for it. Actual names, counts and archive size come from the contents service. See SPEC and API for ownership, availability and failure semantics.
 
 ### Product Previews and Result Gallery
 
 Review rows combine a native checkbox, owned representative thumbnail, title, quieter handle and image count. The thumbnail reserves `64px × 72px` (`48px × 60px` on mobile), with `object-fit: contain`, a neutral background and a stable icon placeholder when unavailable. Selected rows use a pale blue fill. Long content wraps without shifting the checkbox or image.
 
-The actual-result gallery uses square contained images without cropping or enlarging small source images, quiet neutral backgrounds, 8px corners and separate product/file captions. Product names are limited to two lines and filenames to one; an accessible image dialog reveals complete names and a contained image. It shows three columns on wide screens and two at the compact breakpoints. Pagination shows the current filtered range. Both contexts use the shared lazy image component and same-origin owned API image paths; browser sources never come from catalogue URLs.
+The actual-result groups use square contained images without cropping or enlarging small source images, quiet neutral backgrounds and complete wrapping filenames. Product titles appear once per group. An accessible image dialog shows the full product, path and file details. Images use the shared lazy image component and same-origin owned API image paths; browser sources never come from catalogue URLs. Visible images stream original validated bytes, not server-resized thumbnails.
 
 ### Disclosures
 

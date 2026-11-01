@@ -101,6 +101,7 @@ export async function mockApi(
                 : reply({
                       fileName: `framepack-export-${new Date(data.job.createdAt).toISOString().slice(0, 10)}.zip`,
                       noImageProductCount: 0,
+                      archiveBytes: 1250000,
                       folders: [
                           {
                               productId: "p0",

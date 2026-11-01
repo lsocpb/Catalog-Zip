@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
     ArrowLeft,
     ArrowRight,
-    Check,
     CircleCheck,
     Download,
     FileText,
+    Folder,
+    FolderArchive,
     FolderUp,
     Info,
     LoaderCircle,
@@ -14,6 +15,7 @@ import {
     Trash2,
 } from "lucide-react";
 import { ResultPreview } from "./ResultPreview";
+import { formatBytes } from "./api";
 import * as api from "./api";
 import type { Attempt, Job, Preview } from "./api";
 import {
@@ -781,10 +783,11 @@ function JobView({
     const [resultCounts, setResultCounts] = useState<{
         folders: number;
         noImages: number;
+        archiveBytes: number;
     } | null>(null);
     const receiveResultCounts = useCallback(
-        (folders: number, noImages: number) =>
-            setResultCounts({ folders, noImages }),
+        (folders: number, noImages: number, archiveBytes: number) =>
+            setResultCounts({ folders, noImages, archiveBytes }),
         [],
     );
     const [clockNow, setClockNow] = useState(Date.now);
@@ -794,6 +797,27 @@ function JobView({
     }, []);
     const [reload, setReload] = useState(0);
     const lock = useRef(false);
+    const downloadRef = useRef<HTMLDivElement>(null);
+    const sawActive = useRef(false);
+    const animated = useRef(false);
+    const [celebrate, setCelebrate] = useState(false);
+    const [showSticky, setShowSticky] = useState(false);
+    useEffect(() => {
+        if (
+            !job?.downloadAvailable ||
+            deleted ||
+            missing ||
+            !downloadRef.current
+        )
+            return;
+        const observer = new IntersectionObserver(([entry]) =>
+            setShowSticky(
+                !entry.isIntersecting && entry.boundingClientRect.bottom < 0,
+            ),
+        );
+        observer.observe(downloadRef.current);
+        return () => observer.disconnect();
+    }, [job?.downloadAvailable, deleted, missing]);
     useEffect(() => {
         const timer = setInterval(() => setClockNow(Date.now()), 1000);
         return () => clearInterval(timer);
@@ -807,6 +831,15 @@ function JobView({
                 if (first) await api.bootstrap(controller.signal);
                 const result = await api.getJob(id, controller.signal);
                 controller.signal.throwIfAborted();
+                if (!api.terminal(result)) sawActive.current = true;
+                else if (
+                    result.downloadAvailable &&
+                    sawActive.current &&
+                    !animated.current
+                ) {
+                    animated.current = true;
+                    setCelebrate(true);
+                }
                 setJob(result);
                 setError(null);
                 remember(`/exports/${id}`);
@@ -1023,7 +1056,27 @@ function JobView({
                         {done ? (
                             downloadable ? (
                                 job.state === "completed" ? (
-                                    <Check size={28} />
+                                    <span
+                                        className={`result-moment ${celebrate ? "animate" : ""}`}
+                                        aria-hidden="true"
+                                    >
+                                        <FileText
+                                            className="moment-document one"
+                                            size={18}
+                                        />
+                                        <FileText
+                                            className="moment-document two"
+                                            size={18}
+                                        />
+                                        <Folder
+                                            className="moment-folder"
+                                            size={26}
+                                        />
+                                        <FolderArchive
+                                            className="moment-archive"
+                                            size={28}
+                                        />
+                                    </span>
                                 ) : (
                                     <Info size={28} />
                                 )
@@ -1043,29 +1096,31 @@ function JobView({
                                         ? `${job.summary.archiveImageCount} ${job.summary.archiveImageCount === 1 ? "image" : "images"} in your ZIP`
                                         : "Your product image archive"}
                                 </span>
-                                {resultCounts &&
-                                    ` · ${resultCounts.folders} ${resultCounts.folders === 1 ? "product folder" : "product folders"}`}
+                                {job.failed > 0 &&
+                                    ` · ${job.failed} ${job.failed === 1 ? "source" : "sources"} failed`}
                                 {resultCounts &&
                                     resultCounts.noImages > 0 &&
                                     ` · ${resultCounts.noImages} ${resultCounts.noImages === 1 ? "product had" : "products had"} no images`}
                             </p>
                             <p className="quiet">{`framepack-export-${new Date(job.createdAt).toISOString().slice(0, 10)}.zip`}</p>
-                            {job.state === "completed_with_errors" && (
-                                <p className="result-warning">
-                                    {job.failed > 0
-                                        ? "Some images couldn’t be downloaded. See error details below."
-                                        : "Your images are packed. Server cleanup needs another attempt."}
-                                </p>
-                            )}
+                            {job.state === "completed_with_errors" &&
+                                job.failed === 0 && (
+                                    <p className="result-warning">
+                                        Your images are packed. Server cleanup
+                                        needs another attempt.
+                                    </p>
+                                )}
                         </>
                     ) : (
                         <p className="lead">{description}</p>
                     )}
                 </div>
                 {downloadable && (
-                    <div className="result-download">
+                    <div className="result-download" ref={downloadRef}>
                         <button
                             className="button primary download-button"
+                            aria-hidden={showSticky || undefined}
+                            tabIndex={showSticky ? -1 : undefined}
                             disabled={!!busy || expired}
                             onClick={() => void download()}
                         >
@@ -1074,7 +1129,7 @@ function JobView({
                                 ? "Export expired"
                                 : busy === "download"
                                   ? "Checking availability…"
-                                  : "Download ZIP"}
+                                  : `Download ZIP${resultCounts?.archiveBytes != null ? ` · ${formatBytes(resultCounts.archiveBytes)}` : ""}`}
                         </button>
                         <p className="quiet">
                             <Availability value={job.expiresAt!} />
@@ -1109,6 +1164,7 @@ function JobView({
                             id={id}
                             onUnavailable={previewUnavailable}
                             onSummary={receiveResultCounts}
+                            expired={expired}
                         />
                     </>
                 ) : (
@@ -1248,6 +1304,31 @@ function JobView({
                     </>
                 )}
             </div>
+            {downloadable && showSticky && !expired && (
+                <div
+                    className="sticky-download"
+                    role="region"
+                    aria-label="Download export"
+                >
+                    <span>
+                        ZIP ready ·{" "}
+                        {resultCounts?.archiveBytes != null
+                            ? formatBytes(resultCounts.archiveBytes)
+                            : "Ready to download"}
+                    </span>
+                    <button
+                        className="button primary"
+                        disabled={!!busy}
+                        onClick={() => void download()}
+                    >
+                        <Download size={18} />
+                        Download ZIP
+                        {resultCounts?.archiveBytes != null
+                            ? ` · ${formatBytes(resultCounts.archiveBytes)}`
+                            : ""}
+                    </button>
+                </div>
+            )}
             <p className="quiet center">
                 <Link to="/help#failures">
                     About missing images and export results
@@ -1305,9 +1386,14 @@ function Availability({ value }: { value: string }) {
             </span>
             <br />
             <time dateTime={value} title={new Date(value).toString()}>
-                Expires {formatDate(value)} ·{" "}
+                Expires{" "}
+                {new Intl.DateTimeFormat("en", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                }).format(new Date(value))}{" "}
+                ·{" "}
                 {
-                    new Intl.DateTimeFormat(undefined, {
+                    new Intl.DateTimeFormat("en", {
                         timeZoneName: "short",
                     })
                         .formatToParts(new Date(value))

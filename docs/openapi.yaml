@@ -274,9 +274,10 @@ components:
               sourceRecord: { type: [integer, 'null'] }
     ArchiveContents:
       type: object
-      required: [fileName, folders, reports, noImageProductCount]
+      required: [fileName, archiveBytes, folders, reports, noImageProductCount]
       properties:
         fileName: { type: string, pattern: '^framepack-export-\d{4}-\d{2}-\d{2}\.zip$' }
+        archiveBytes: { type: integer, format: int64, minimum: 0, description: Length of the actual ZIP file in bytes. }
         noImageProductCount: { type: integer, minimum: 0 }
         reports:
           type: array

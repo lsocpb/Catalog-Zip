@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { FileText, Search } from "lucide-react";
 import * as api from "./api";
-import { ArchiveTree, Notice, PrivateImage } from "./components";
+import { Notice, PrivateImage } from "./components";
 
 type ImageFile = api.ArchiveContents["folders"][number]["files"][number] & {
     title: string;
     position: number;
+    folder: string;
 };
+import { formatBytes } from "./api";
 
 function ImageDialog({
     file,
@@ -39,6 +42,8 @@ function ImageDialog({
                 <div>
                     <h2 id="image-dialog-title">{file.title}</h2>
                     <p>{file.name}</p>
+                    <code>{file.path}</code>
+                    <p>{formatBytes(file.bytes)}</p>
                 </div>
                 <button autoFocus className="button small" onClick={onClose}>
                     Close
@@ -68,18 +73,22 @@ export function ResultPreview({
     id,
     onUnavailable,
     onSummary,
+    expired,
 }: {
     id: string;
     onUnavailable: () => void;
-    onSummary: (folders: number, noImages: number) => void;
+    onSummary: (
+        folders: number,
+        noImages: number,
+        archiveBytes: number,
+    ) => void;
+    expired: boolean;
 }) {
     const [contents, setContents] = useState<api.ArchiveContents | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [retry, setRetry] = useState(0);
-    const [page, setPage] = useState(0);
-    const [selected, setSelected] = useState<string | null>(null);
+    const [query, setQuery] = useState("");
     const [image, setImage] = useState<ImageFile | null>(null);
-    const gallery = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const controller = new AbortController();
         void api
@@ -87,7 +96,11 @@ export function ResultPreview({
             .then((result) => {
                 controller.signal.throwIfAborted();
                 setContents(result);
-                onSummary(result.folders.length, result.noImageProductCount);
+                onSummary(
+                    result.folders.length,
+                    result.noImageProductCount,
+                    result.archiveBytes,
+                );
                 setError(null);
             })
             .catch((failure) => {
@@ -101,36 +114,54 @@ export function ResultPreview({
             });
         return () => controller.abort();
     }, [id, retry, onUnavailable, onSummary]);
-    const folder = contents?.folders.find(
-        (item) => item.productId === selected,
-    );
-    const files = (
-        selected ? (folder ? [folder] : []) : (contents?.folders ?? [])
-    ).flatMap((item) =>
-        item.files.map((file, i) => ({
-            ...file,
-            title: item.title,
-            position: i + 1,
-        })),
-    );
-    function filter(value: string | null) {
-        setSelected(value);
-        setPage(0);
-    }
-    function turnPage(next: number) {
-        setPage(next);
-        const box = gallery.current?.getBoundingClientRect();
-        if (box && (box.top < 0 || box.top >= window.innerHeight))
-            gallery.current?.scrollIntoView({
-                block: "start",
-                behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-                    ? "instant"
-                    : "smooth",
-            });
-    }
+    const term = query.trim().toLocaleLowerCase();
+    const groups = (contents?.folders ?? [])
+        .map((folder) => {
+            const wholeFolder = `${folder.title} ${folder.name}`
+                .toLocaleLowerCase()
+                .includes(term);
+            return {
+                ...folder,
+                matching: folder.files
+                    .map((file, i) => ({
+                        ...file,
+                        title: folder.title,
+                        position: i + 1,
+                        folder: folder.name,
+                    }))
+                    .filter(
+                        (file) =>
+                            wholeFolder ||
+                            file.name.toLocaleLowerCase().includes(term),
+                    ),
+            };
+        })
+        .filter((folder) => folder.matching.length > 0);
+    const descriptions: Record<string, string> = {
+        "manifest.csv": "File mapping",
+        "errors.csv": "Download issues",
+        "README.txt": "Export notes",
+    };
     return (
-        <section className="actual-contents" aria-labelledby="contents-title">
-            <h2 id="contents-title">Inside your ZIP</h2>
+        <section
+            className="actual-contents grouped-contents"
+            aria-label="Actual ZIP contents"
+        >
+            <div className="contents-heading">
+                <h2 id="contents-title">Inside your ZIP</h2>
+                {contents && (
+                    <label className="search result-search">
+                        <Search size={18} />
+                        <span className="visually-hidden">Search contents</span>
+                        <input
+                            type="search"
+                            placeholder="Search products or files"
+                            value={query}
+                            onChange={(event) => setQuery(event.target.value)}
+                        />
+                    </label>
+                )}
+            </div>
             {error ? (
                 <>
                     <Notice error>{error}</Notice>
@@ -145,106 +176,75 @@ export function ResultPreview({
                 <p role="status">Reading archive contents…</p>
             ) : (
                 <>
-                    <div className="contents-layout">
-                        <div className="result-tree-wrap">
-                            <ArchiveTree
-                                contents={contents}
-                                selected={selected}
-                                onSelect={filter}
-                            />
-                        </div>
-                        <div className="gallery-section" ref={gallery}>
-                            <div className="gallery-heading">
-                                <h3>
-                                    {folder ? folder.title : "All images"}{" "}
-                                    <span className="quiet">
-                                        {files.length}{" "}
-                                        {files.length === 1
+                    {groups.length === 0 && (
+                        <p>
+                            No matching products or files. Try another search.
+                        </p>
+                    )}
+                    <div className="product-groups">
+                        {groups.map((folder) => (
+                            <section
+                                className="product-group"
+                                key={folder.productId}
+                            >
+                                <header>
+                                    <div>
+                                        <h3>{folder.title}</h3>
+                                        <code>products/{folder.name}/</code>
+                                    </div>
+                                    <span>
+                                        {folder.matching.length}{" "}
+                                        {folder.matching.length === 1
                                             ? "image"
                                             : "images"}
                                     </span>
-                                </h3>
-                                {selected && (
-                                    <button
-                                        className="text-button"
-                                        onClick={() => filter(null)}
-                                    >
-                                        All images
-                                    </button>
-                                )}
-                            </div>
-                            {files.length === 0 ? (
-                                <p>No images in this folder.</p>
-                            ) : (
-                                <div className="result-gallery">
-                                    {files
-                                        .slice(page * 12, (page + 1) * 12)
-                                        .map((file) => (
-                                            <figure key={file.id}>
-                                                <button
-                                                    className="gallery-image-button"
-                                                    onClick={() =>
-                                                        setImage(file)
+                                </header>
+                                <div className="result-gallery grouped-gallery">
+                                    {folder.matching.map((file) => (
+                                        <figure key={file.id}>
+                                            <button
+                                                className="gallery-image-button"
+                                                disabled={expired}
+                                                onClick={() => setImage(file)}
+                                                aria-label={`View ${file.title}, image ${file.position}`}
+                                            >
+                                                <PrivateImage
+                                                    showStatus
+                                                    src={
+                                                        expired
+                                                            ? null
+                                                            : file.imageUrl
                                                     }
-                                                    aria-label={`View ${file.title}, image ${file.position}`}
-                                                >
-                                                    <PrivateImage
-                                                        src={file.imageUrl}
-                                                        alt={`${file.title}, image ${file.position}`}
-                                                    />
-                                                </button>
-                                                <figcaption>
-                                                    <strong>
-                                                        {file.title}
-                                                    </strong>
-                                                    <code>{file.name}</code>
-                                                </figcaption>
-                                            </figure>
-                                        ))}
+                                                    alt={`${file.title}, image ${file.position}`}
+                                                />
+                                            </button>
+                                            <figcaption>
+                                                <code>{file.name}</code>
+                                            </figcaption>
+                                        </figure>
+                                    ))}
                                 </div>
-                            )}
-                            {files.length > 12 && (
-                                <div className="gallery-pagination">
-                                    <button
-                                        className="button small"
-                                        disabled={page === 0}
-                                        onClick={() => turnPage(page - 1)}
-                                    >
-                                        Previous
-                                    </button>
-                                    <span>
-                                        {page * 12 + 1}–
-                                        {Math.min(
-                                            (page + 1) * 12,
-                                            files.length,
-                                        )}{" "}
-                                        of {files.length}
-                                    </span>
-                                    <button
-                                        className="button small"
-                                        disabled={
-                                            (page + 1) * 12 >= files.length
-                                        }
-                                        onClick={() => turnPage(page + 1)}
-                                    >
-                                        Next
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+                            </section>
+                        ))}
                     </div>
-                    {contents.noImageProductCount > 0 && (
-                        <p className="quiet">
-                            {contents.noImageProductCount} selected{" "}
-                            {contents.noImageProductCount === 1
-                                ? "product had"
-                                : "products had"}{" "}
-                            no images. Their records are in manifest.csv.
-                        </p>
-                    )}
+                    <section className="included-reports">
+                        <h3>Also included</h3>
+                        <ul>
+                            {contents.reports.map((report) => (
+                                <li key={report.name}>
+                                    <FileText size={18} />
+                                    <code>{report.name}</code>
+                                    <span>
+                                        {descriptions[report.name] ??
+                                            "Export report"}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
                 </>
             )}
-            {image && (
+            {image && !expired && (
                 <ImageDialog file={image} onClose={() => setImage(null)} />
             )}
         </section>

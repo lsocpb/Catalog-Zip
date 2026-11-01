@@ -46,7 +46,7 @@ public sealed class ArchivePreviewService(ApiOptions options, TimeProvider clock
             if (entries.TryGetValue(name, out var report)) { accounted.Add(name); reports.Add(new ArchiveReport(name, report.Length)); }
         }
         if (accounted.Count != entries.Count) { throw ApiException.Missing(); }
-        return new ArchiveContents(lease.FileName, folders, reports, plan.Products.Count(p => !p.HasImages));
+        return new ArchiveContents(lease.FileName, folders, reports, plan.Products.Count(p => !p.HasImages), lease.Stream.Length);
     }
 
     public async Task<ArchiveContents> ContentsAsync(string session, string id, Lifecycle lifecycle)
@@ -91,4 +91,4 @@ public sealed class ArchivePreviewService(ApiOptions options, TimeProvider clock
 public sealed record ArchiveFile(string Id, string Name, string Path, long Bytes, string ImageUrl);
 public sealed record ArchiveFolder(string ProductId, string Title, string Name, IReadOnlyList<ArchiveFile> Files);
 public sealed record ArchiveReport(string Name, long Bytes);
-public sealed record ArchiveContents(string FileName, IReadOnlyList<ArchiveFolder> Folders, IReadOnlyList<ArchiveReport> Reports, int NoImageProductCount);
+public sealed record ArchiveContents(string FileName, IReadOnlyList<ArchiveFolder> Folders, IReadOnlyList<ArchiveReport> Reports, int NoImageProductCount, long ArchiveBytes);

@@ -1,61 +1,84 @@
 import { test, expect } from "@playwright/test";
 import { mockApi } from "./fixtures";
 
-test("folder filtering resets pagination and image dialog restores focus", async ({
+test("18 images appear in real product groups without pagination, search and Quick Look work", async ({
     page,
 }) => {
     await mockApi(page);
-    const files = Array.from({ length: 14 }, (_, i) => ({
+    const files = Array.from({ length: 18 }, (_, i) => ({
         id: i.toString(16).padStart(64, "0"),
-        name: `image-${i}.png`,
-        path: `products/long/image-${i}.png`,
-        bytes: 10,
+        name: `very-long-file-name-${i.toString().padStart(2, "0")}.png`,
+        path: `products/long/very-long-file-name-${i.toString().padStart(2, "0")}.png`,
+        bytes: 100,
         imageUrl: `/api/exports/job-1/images/${i.toString(16).padStart(64, "0")}`,
     }));
     await page.route("**/api/exports/job-1/contents", (route) =>
         route.fulfill({
             json: {
-                fileName: "Framepack.zip",
+                fileName: "example.zip",
+                archiveBytes: 1800000,
                 noImageProductCount: 1,
-                reports: [],
+                reports: [
+                    { name: "manifest.csv", bytes: 100 },
+                    { name: "errors.csv", bytes: 100 },
+                    { name: "README.txt", bytes: 100 },
+                ],
                 folders: [
                     {
                         productId: "p1",
-                        title: "Long product",
-                        name: "long",
-                        files,
+                        title: "Linen product",
+                        name: "linen",
+                        files: files.slice(0, 14),
                     },
                     {
                         productId: "p2",
-                        title: "Other product",
-                        name: "other",
-                        files: [{ ...files[0], id: "f".repeat(64) }],
+                        title: "Canvas product",
+                        name: "canvas",
+                        files: files.slice(14),
                     },
                 ],
             },
         }),
     );
     await page.goto("/exports/job-1");
-    await expect(page.getByText("1–12 of 15")).toBeVisible();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText("13–15 of 15")).toBeVisible();
-    await page.getByRole("button", { name: "other/" }).click();
-    await expect(page.locator(".result-gallery figure")).toHaveCount(1);
+    await expect(page.locator(".product-group")).toHaveCount(2);
+    await expect(page.locator(".grouped-gallery figure")).toHaveCount(18);
     await expect(
-        page.getByText("Other product", { exact: true }).first(),
+        page.getByRole("button", { name: /Download ZIP · 1.8 MB/ }),
     ).toBeVisible();
+    await expect(page.getByText("Also included")).toBeVisible();
     await expect(
-        page.getByRole("button", { name: "Previous", exact: true }),
+        page.getByRole("button", { name: "Next", exact: true }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "All images", exact: true }).click();
-    await expect(page.getByText("1–12 of 15")).toBeVisible();
+    await page.getByLabel("Search contents").fill("canvas");
+    await expect(page.locator(".grouped-gallery figure")).toHaveCount(4);
+    await page.getByLabel("Search contents").fill("does-not-exist");
+    await expect(
+        page.getByText("No matching products or files. Try another search."),
+    ).toBeVisible();
+    await page.getByLabel("Search contents").fill("file-name-01");
+    await expect(page.locator(".grouped-gallery figure")).toHaveCount(1);
     const thumb = page.getByRole("button", {
-        name: "View Long product, image 1",
+        name: "View Linen product, image 2",
         exact: true,
     });
-    await thumb.click();
-    await expect(page.getByRole("dialog")).toContainText("image-0.png");
+    await thumb.focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("dialog")).toContainText(
+        "very-long-file-name-01.png",
+    );
     await expect(page.getByRole("alert")).toContainText("image is unavailable");
     await page.keyboard.press("Escape");
     await expect(thumb).toBeFocused();
+    await page.getByLabel("Search contents").fill("");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".included-reports").scrollIntoViewIfNeeded();
+    const sticky = page.getByRole("region", { name: "Download export" });
+    await expect(sticky).toBeVisible();
+    await expect(page.locator(".result-download")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+    );
+    await page.locator(".result-download").scrollIntoViewIfNeeded();
+    await expect(sticky).toHaveCount(0);
 });

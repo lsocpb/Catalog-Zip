@@ -269,14 +269,17 @@ export function PrivateImage({
     src,
     alt,
     className = "",
+    showStatus = false,
 }: {
     src: string | null;
     alt: string;
     className?: string;
+    showStatus?: boolean;
 }) {
     const ref = useRef<HTMLSpanElement>(null);
     const [visible, setVisible] = useState(false);
     const [failed, setFailed] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     useEffect(() => {
         const observer = new IntersectionObserver(([entry]) => {
             if (entry.isIntersecting) {
@@ -295,16 +298,34 @@ export function PrivateImage({
     return (
         <span ref={ref} className={`private-image ${className}`}>
             {visible && safe && !failed ? (
-                <img
-                    src={src}
-                    alt={alt}
-                    loading="lazy"
-                    decoding="async"
-                    onError={() => setFailed(true)}
-                />
+                <>
+                    <img
+                        src={src}
+                        alt={alt}
+                        loading="lazy"
+                        decoding="async"
+                        onLoad={() => setLoaded(true)}
+                        onError={() => setFailed(true)}
+                        style={
+                            showStatus && !loaded
+                                ? { visibility: "hidden" }
+                                : undefined
+                        }
+                    />
+                    {showStatus && !loaded && (
+                        <span className="preview-placeholder">Loading…</span>
+                    )}
+                </>
             ) : (
                 <>
                     <ImageIcon size={24} aria-hidden="true" />
+                    {showStatus && (
+                        <span className="preview-placeholder">
+                            {failed || !src
+                                ? "Preview unavailable"
+                                : "Loading…"}
+                        </span>
+                    )}
                     <span className="visually-hidden">
                         {failed ? `Preview unavailable: ${alt}` : alt}
                     </span>
