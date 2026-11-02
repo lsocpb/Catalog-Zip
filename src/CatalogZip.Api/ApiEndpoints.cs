@@ -81,7 +81,7 @@ public static class ApiEndpoints
         app.MapGet("/api/exports/{id}/contents", async (string id, HttpContext context, Lifecycle lifecycle, ArchivePreviewService previews) =>
         {
             if (context.Request.Query.Count != 0) { throw new ApiException(400, "INVALID_REQUEST"); }
-            return Results.Ok(await previews.ContentsAsync(Session(context), id, lifecycle));
+            return Results.Ok(await previews.ContentsAsync(Session(context), id, lifecycle, context));
         });
         app.MapGet("/api/exports/{id}/images/{fileId}", async (string id, string fileId, HttpContext context, Lifecycle lifecycle, ArchivePreviewService previews) =>
             await previews.ImageAsync(Session(context), id, fileId, context, lifecycle));

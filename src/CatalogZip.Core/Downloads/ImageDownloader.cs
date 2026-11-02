@@ -55,6 +55,7 @@ public sealed class ImageDownloader
         }
 
         var cleanupErrors = new List<string>();
+        int? terminalStatus = null;
         for (var attempt = 1; ; attempt++)
         {
             context.ThrowIfStopped();
@@ -81,6 +82,7 @@ public sealed class ImageDownloader
                 if (error is not null && !retry)
                 {
                     terminalResponseError = error;
+                    terminalStatus = status;
                 }
 
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -182,7 +184,7 @@ public sealed class ImageDownloader
             context.ThrowIfStopped();
             if (!retry || attempt == context.Limits.MaximumAttempts || cleanupErrors.Count != 0)
             {
-                return new DownloadResult(source.Id, null, null, 0, null, error, attempt, cleanupErrors);
+                return new DownloadResult(source.Id, null, null, 0, null, error, attempt, cleanupErrors, terminalStatus);
             }
 
             if (delay == TimeSpan.Zero)

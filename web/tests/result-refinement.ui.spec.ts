@@ -75,10 +75,17 @@ test("18 images appear in real product groups without pagination, search and Qui
     await page.locator(".included-reports").scrollIntoViewIfNeeded();
     const sticky = page.getByRole("region", { name: "Download export" });
     await expect(sticky).toBeVisible();
-    await expect(page.locator(".result-download")).toHaveAttribute(
-        "aria-hidden",
-        "true",
-    );
+    const mainDownload = page.locator(".result-download button");
+    await expect(mainDownload).not.toHaveAttribute("tabindex", "-1");
+    await expect(mainDownload).not.toHaveAttribute("aria-hidden", "true");
+    await page.getByLabel("Search contents").focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(mainDownload).toBeFocused();
     await page.locator(".result-download").scrollIntoViewIfNeeded();
     await expect(sticky).toHaveCount(0);
+    await mainDownload.focus();
+    await expect(mainDownload).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(mainDownload).toBeFocused();
 });

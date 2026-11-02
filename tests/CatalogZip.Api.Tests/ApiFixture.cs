@@ -122,15 +122,18 @@ public sealed class ControlledImages : HttpMessageHandler
     private int calls;
     public int Calls => Volatile.Read(ref calls);
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource EnteredTwo { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public bool Block { get; set; }
+    public Func<int, HttpStatusCode>? StatusForCall { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref calls);
+        var call = Interlocked.Increment(ref calls);
         Entered.TrySetResult();
+        if (call >= 2) { EnteredTwo.TrySetResult(); }
         if (Block) { await Release.Task.WaitAsync(cancellationToken); }
-        var result = new HttpResponseMessage(request.RequestUri!.AbsolutePath.Contains("bad", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new ByteArrayContent(Png) };
+        var result = new HttpResponseMessage(StatusForCall?.Invoke(call) ?? (request.RequestUri!.AbsolutePath.Contains("bad", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK)) { Content = new ByteArrayContent(Png) };
         result.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         return result;
     }

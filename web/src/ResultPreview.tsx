@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileText, Search } from "lucide-react";
 import * as api from "./api";
 import { Notice, PrivateImage } from "./components";
+import { loadPrivateImage } from "./private-image-request";
 
 type ImageFile = api.ArchiveContents["folders"][number]["files"][number] & {
     title: string;
@@ -21,18 +22,67 @@ function ImageDialog({
     const [state, setState] = useState<"loading" | "ready" | "error">(
         "loading",
     );
+    const [imageUrl, setImageUrl] = useState<string | null>(null);
     useEffect(() => {
         const previous = document.activeElement as HTMLElement | null;
-        dialog.current?.showModal();
+        const element = dialog.current;
+        if (element && !element.open) element.showModal();
+        const controller = new AbortController();
+        void loadPrivateImage(file.imageUrl, controller.signal)
+            .then((url) => {
+                if (controller.signal.aborted) URL.revokeObjectURL(url);
+                else {
+                    setImageUrl(url);
+                    setState("ready");
+                }
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setState("error");
+            });
         return () => {
-            previous?.focus();
+            controller.abort();
+            element?.close();
+            if (
+                previous?.isConnected &&
+                !(previous instanceof HTMLButtonElement && previous.disabled)
+            )
+                previous.focus();
+            else document.querySelector<HTMLElement>("main")?.focus();
         };
-    }, []);
+    }, [file.imageUrl]);
+    useEffect(
+        () => () => {
+            if (imageUrl) URL.revokeObjectURL(imageUrl);
+        },
+        [imageUrl],
+    );
     return (
         <dialog
             ref={dialog}
             className="image-dialog"
             aria-labelledby="image-dialog-title"
+            onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+                const controls = [
+                    ...event.currentTarget.querySelectorAll<HTMLElement>(
+                        "button:not(:disabled), a[href]",
+                    ),
+                ];
+                if (controls.length === 0) {
+                    event.preventDefault();
+                    return;
+                }
+                if (event.shiftKey && document.activeElement === controls[0]) {
+                    event.preventDefault();
+                    controls.at(-1)?.focus();
+                } else if (
+                    !event.shiftKey &&
+                    document.activeElement === controls.at(-1)
+                ) {
+                    event.preventDefault();
+                    controls[0].focus();
+                }
+            }}
             onCancel={(event) => {
                 event.preventDefault();
                 onClose();
@@ -58,9 +108,8 @@ function ImageDialog({
                     </p>
                 )}
                 <img
-                    src={file.imageUrl}
+                    src={imageUrl ?? undefined}
                     alt={`${file.title}, image ${file.position}`}
-                    onLoad={() => setState("ready")}
                     onError={() => setState("error")}
                     hidden={state !== "ready"}
                 />
@@ -89,6 +138,10 @@ export function ResultPreview({
     const [retry, setRetry] = useState(0);
     const [query, setQuery] = useState("");
     const [image, setImage] = useState<ImageFile | null>(null);
+    const [failedPreviews, setFailedPreviews] = useState<
+        Record<string, number>
+    >({});
+    const [retryKeys, setRetryKeys] = useState<Record<string, number>>({});
     useEffect(() => {
         const controller = new AbortController();
         void api
@@ -209,6 +262,7 @@ export function ResultPreview({
                                                 aria-label={`View ${file.title}, image ${file.position}`}
                                             >
                                                 <PrivateImage
+                                                    key={`${file.id}-${retryKeys[file.id] ?? 0}`}
                                                     showStatus
                                                     src={
                                                         expired
@@ -216,11 +270,58 @@ export function ResultPreview({
                                                             : file.imageUrl
                                                     }
                                                     alt={`${file.title}, image ${file.position}`}
+                                                    onFailure={(retryable) => {
+                                                        if (retryable)
+                                                            setFailedPreviews(
+                                                                (previous) => ({
+                                                                    ...previous,
+                                                                    [file.id]:
+                                                                        (retryKeys[
+                                                                            file
+                                                                                .id
+                                                                        ] ??
+                                                                            0) +
+                                                                        1,
+                                                                }),
+                                                            );
+                                                    }}
                                                 />
                                             </button>
                                             <figcaption>
                                                 <code>{file.name}</code>
                                             </figcaption>
+                                            {failedPreviews[file.id] &&
+                                                !expired && (
+                                                    <button
+                                                        className="text-button"
+                                                        onClick={() => {
+                                                            setRetryKeys(
+                                                                (previous) => ({
+                                                                    ...previous,
+                                                                    [file.id]:
+                                                                        failedPreviews[
+                                                                            file
+                                                                                .id
+                                                                        ],
+                                                                }),
+                                                            );
+                                                            setFailedPreviews(
+                                                                (previous) => {
+                                                                    const next =
+                                                                        {
+                                                                            ...previous,
+                                                                        };
+                                                                    delete next[
+                                                                        file.id
+                                                                    ];
+                                                                    return next;
+                                                                },
+                                                            );
+                                                        }}
+                                                    >
+                                                        Retry image preview
+                                                    </button>
+                                                )}
                                         </figure>
                                     ))}
                                 </div>

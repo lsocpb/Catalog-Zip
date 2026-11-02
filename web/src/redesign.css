@@ -90,12 +90,10 @@ h1 {
     padding: 22px 26px;
     background: #fafbf9;
 }
-.demo-tree code,
-.actual-tree code {
+.demo-tree code {
     font-size: 14px;
 }
 .demo-tree svg,
-.actual-tree > .tree-folder svg,
 .folder-disclosure summary > svg:nth-child(2) {
     color: var(--blue);
 }
@@ -520,27 +518,6 @@ h1 {
     gap: 40px;
     align-items: start;
 }
-.actual-archive {
-    box-shadow: var(--shadow);
-    padding: 0;
-}
-.actual-archive .archive-bar {
-    padding-inline: 20px;
-    font-size: 14px;
-    gap: 12px;
-}
-.actual-tree {
-    padding: 20px;
-    background: #fafbf9;
-    border-radius: 0 0 16px 16px;
-    max-height: 480px;
-    overflow: auto;
-}
-.actual-tree ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
 .folder-disclosure {
     min-width: 0;
 }
@@ -572,20 +549,6 @@ h1 {
     border-left: 1px solid #d5dcd5;
     margin-left: 31px;
     padding: 0 0 8px 16px;
-}
-.actual-tree li {
-    display: flex;
-    align-items: baseline;
-    gap: 9px;
-    padding-block: 7px;
-}
-.actual-tree li svg {
-    color: #777e77;
-}
-.actual-tree .report-tree {
-    margin-top: 18px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
 }
 .gallery-section h3 {
     margin-bottom: 16px;
@@ -850,12 +813,6 @@ h1 {
         grid-template-columns: 1fr;
         gap: 28px;
     }
-    .actual-tree {
-        max-height: 380px;
-    }
-    .actual-tree code {
-        font-size: 14px;
-    }
     .result-gallery {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 20px 14px;
@@ -901,6 +858,10 @@ h1 {
     margin: 0;
     align-self: start;
 }
+.finished-job .outcome-icon.warning {
+    background: #fff5df;
+    color: var(--warning);
+}
 .finished-job .result-heading h1,
 .finished-job .result-heading p {
     grid-column: 2;
@@ -934,11 +895,6 @@ h1 {
 .finished-job .result-tree-wrap,
 .finished-job .gallery-section {
     min-width: 0;
-}
-.finished-job .actual-tree {
-    max-height: min(520px, 60vh);
-    overflow-y: auto;
-    scrollbar-color: #a7aeb8 #f3f4f3;
 }
 .finished-job .result-folder {
     position: relative;
@@ -1327,8 +1283,5 @@ body:has(.finished-job) .site-footer {
     }
     .finished-job .result-gallery {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .finished-job .actual-tree {
-        max-height: 380px;
     }
 }

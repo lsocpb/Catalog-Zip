@@ -50,7 +50,10 @@ test("real HTTPS API: Landing → CSV → review → export → native ZIP downl
         page.getByRole("button", { name: "Download ZIP" }),
     ).toBeVisible();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download ZIP" }).click();
+    await page
+        .locator(".result-download")
+        .getByRole("button", { name: "Download ZIP" })
+        .click();
     const download = await downloadPromise;
     const displayedName = await page
         .locator(".result-heading .quiet")
@@ -152,7 +155,10 @@ test("real partial result includes good image and a 404 report", async ({
     await page.getByText("View error details", { exact: true }).click();
     await expect(page.getByText("HTTP_ERROR", { exact: true })).toBeVisible();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download ZIP" }).click();
+    await page
+        .locator(".result-download")
+        .getByRole("button", { name: "Download ZIP" })
+        .click();
     const downloaded = await downloadPromise;
     const zip = unzipSync(await readFile((await downloaded.path())!));
     expect(strFromU8(zip["errors.csv"])).toContain("HTTP_ERROR");

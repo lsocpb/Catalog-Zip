@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CatalogZip.Api;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CatalogZip.Api.Tests;
 
@@ -54,6 +55,72 @@ public sealed class PreviewTests
         Assert.Equal(1, app.Images.Calls);
         var after = await client.GetFromJsonAsync<JsonElement>($"/api/imports/{import.GetProperty("importId").GetString()}");
         Assert.True(after.GetProperty("products")[0].GetProperty("hasImages").GetBoolean());
+    }
+
+    [Fact]
+    public async Task StorageLimitIsNotCachedAsMissing()
+    {
+        await using var app = new ApiFixture { RunWorker = false, ConfigureOptions = o => o.StorageBudgetBytes = o.JobReservation + 512 * 1024 };
+        using var client = await app.SessionAsync();
+        var import = await ApiFixture.UploadAsync(client);
+        await ApiFixture.EnqueueAsync(client, import);
+        var url = Thumbnail(import);
+        using var first = await client.GetAsync(url);
+        using var second = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.TooManyRequests, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Contains("STORAGE_LIMIT", await first.Content.ReadAsStringAsync());
+        Assert.Equal(0, app.Images.Calls);
+        Assert.Empty(app.Files.PreviewDirectories());
+    }
+
+    [Fact]
+    public async Task RemovedImportCannotRecreatePreviewCacheAfterMetadataRead()
+    {
+        await using var app = new ApiFixture { RunWorker = false };
+        using var client = await app.SessionAsync();
+        var import = await ApiFixture.UploadAsync(client);
+        var id = import.GetProperty("importId").GetString()!;
+        app.Services.GetRequiredService<ImportPreviews>().Remove(id);
+        using var response = await client.GetAsync(Thumbnail(import));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, app.Images.Calls);
+    }
+
+    [Fact]
+    public async Task TemporarySourceFailureCanBeRetriedAndSuccessIsCached()
+    {
+        await using var app = new ApiFixture { RunWorker = false };
+        app.Images.StatusForCall = call => call == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+        using var client = await app.SessionAsync();
+        var import = await ApiFixture.UploadAsync(client);
+        var url = Thumbnail(import);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(url)).StatusCode);
+        Assert.Equal(2, app.Images.Calls);
+    }
+
+    [Fact]
+    public async Task QueuedImportPreviewHasSeparateBoundedWaitBudget()
+    {
+        await using var app = new ApiFixture { RunWorker = false };
+        using var client = await app.SessionAsync();
+        app.Images.Block = true;
+        var import = await ApiFixture.UploadAsync(client, "Handle,Title,Image Src\na,A,https://cdn.shopify.com/one\nb,B,https://cdn.shopify.com/two\nc,C,https://cdn.shopify.com/three");
+        var requests = Enumerable.Range(0, 3).Select(i => client.GetAsync(Thumbnail(import, i))).ToArray();
+        await app.Images.EnteredTwo.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var service = app.Services.GetRequiredService<ImportPreviews>();
+        Assert.True(SpinWait.SpinUntil(() => service.Pending == 3, TimeSpan.FromSeconds(5)));
+        app.Clock.Advance(TimeSpan.FromSeconds(6));
+        using var rejected = await (await Task.WhenAny(requests)).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+        Assert.Contains("PREVIEW_LIMIT", await rejected.Content.ReadAsStringAsync());
+        app.Images.Release.TrySetResult();
+        var results = await Task.WhenAll(requests);
+        Assert.Equal(2, results.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(0, service.Pending);
+        Assert.Empty(app.Files.PreviewDirectories());
     }
 
     [Fact]
@@ -192,6 +259,28 @@ public sealed class PreviewTests
         Assert.Equal(HttpStatusCode.NoContent, (await a.DeleteAsync($"/api/exports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.GetAsync(image.ImageUrl)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ContentsRemainReadableDuringLargeImageGallery()
+    {
+        await using var app = new ApiFixture();
+        using var client = await app.SessionAsync();
+        var sources = string.Join(',', Enumerable.Range(0, 20).Select(i => $"good{i}"));
+        var import = await ApiFixture.UploadAsync(client, ApiFixture.Csv(sources));
+        var id = await ApiFixture.EnqueueAsync(client, import);
+        await app.TerminalAsync(client, id);
+        var path = $"/api/exports/{id}/contents";
+        var contents = await client.GetFromJsonAsync<ArchiveContents>(path);
+        var images = Assert.Single(contents!.Folders).Files;
+        Assert.Equal(20, images.Count);
+        var requests = images.Select(image => client.GetAsync(image.ImageUrl)).ToArray();
+        using var metadata = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, metadata.StatusCode);
+        foreach (var response in await Task.WhenAll(requests))
+        {
+            using (response) { Assert.Equal(HttpStatusCode.OK, response.StatusCode); }
+        }
     }
 
     [Fact]

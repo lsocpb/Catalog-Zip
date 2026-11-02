@@ -111,7 +111,12 @@ test("sample file goes through the same import API and result shows actual metad
     await expect(page.getByLabel("Actual ZIP contents")).toContainText(
         "linen-overshirt_01.png",
     );
-    await expect(page.locator(".actual-archive img")).toHaveCount(0);
+    await expect(page.locator(".actual-contents .product-group")).toHaveCount(
+        1,
+    );
+    await expect(
+        page.locator(".actual-contents .included-reports li"),
+    ).toHaveCount(3);
     await expect(page.locator(".result-gallery figure")).toHaveCount(1);
     await expect(page.locator("time")).toHaveAttribute(
         "datetime",

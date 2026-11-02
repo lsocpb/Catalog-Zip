@@ -47,7 +47,7 @@ export function Exporter({
     onTerminal,
 }: {
     mode: "upload" | "review" | "job";
-    onTerminal?: (id: string) => void;
+    onTerminal?: (id: string | null) => void;
 }) {
     const { id } = useParams();
     // Keyed by route in main.tsx: older responses cannot change a newer resource.
@@ -72,13 +72,11 @@ function Upload() {
     const input = useRef<HTMLInputElement>(null);
     useEffect(() => {
         mounted.current = true;
-        const context = readStored<string>("framepack-context");
-        if (context && /^\/(imports|exports)\/[a-zA-Z0-9-]+$/.test(context))
-            navigate(context, { replace: true });
         return () => {
             mounted.current = false;
         };
     }, [navigate]);
+    const recent = readStored<string>("framepack-context");
     async function choose(file?: File, sample = false) {
         if (!file || lock.current || (sampleLock.current && !sample)) return;
         if (!file.name.toLowerCase().endsWith(".csv")) {
@@ -144,6 +142,10 @@ function Upload() {
                 <p className="lead">
                     Your Shopify catalogue. Neatly organized images.
                 </p>
+                {recent &&
+                    /^\/(imports|exports)\/[a-zA-Z0-9-]+$/.test(recent) && (
+                        <Link to={recent}>Return to your previous task</Link>
+                    )}
             </div>
             <div
                 className={`dropzone panel ${drag ? "dragging" : ""}`}
@@ -768,7 +770,7 @@ function JobView({
     onTerminal,
 }: {
     id: string;
-    onTerminal?: (id: string) => void;
+    onTerminal?: (id: string | null) => void;
 }) {
     const navigate = useNavigate();
     const [job, setJob] = useState<Job | null>(null);
@@ -794,7 +796,8 @@ function JobView({
     const previewUnavailable = useCallback(() => {
         setMissing(true);
         remember(null);
-    }, []);
+        onTerminal?.(null);
+    }, [onTerminal]);
     const [reload, setReload] = useState(0);
     const lock = useRef(false);
     const downloadRef = useRef<HTMLDivElement>(null);
@@ -822,6 +825,10 @@ function JobView({
         const timer = setInterval(() => setClockNow(Date.now()), 1000);
         return () => clearInterval(timer);
     }, []);
+    useEffect(() => {
+        if (job?.expiresAt && clockNow >= new Date(job.expiresAt).getTime())
+            onTerminal?.(null);
+    }, [job?.expiresAt, clockNow, onTerminal]);
     useEffect(() => {
         if (deleted || missing) return;
         const controller = new AbortController();
@@ -865,6 +872,7 @@ function JobView({
                 if (unavailable(failure)) {
                     setMissing(true);
                     remember(null);
+                    onTerminal?.(null);
                 }
                 // Stop on network errors. Explicit retry starts exactly one polling loop.
             }
@@ -905,11 +913,13 @@ function JobView({
             await api.mutate(`/api/exports/${id}`, "DELETE");
             remember(null);
             setDeleted(true);
+            onTerminal?.(null);
             setDialog(false);
         } catch (failure) {
             if (unavailable(failure)) {
                 remember(null);
                 setMissing(true);
+                onTerminal?.(null);
                 setDialog(false);
             } else setDialogError(api.errorText(failure));
         } finally {
@@ -1023,7 +1033,10 @@ function JobView({
         downloading: "Collecting your images",
         packaging: "Packing your ZIP",
         completed: "Your ZIP is ready",
-        completed_with_errors: "Your ZIP is ready",
+        completed_with_errors:
+            job.failed > 0
+                ? "Your ZIP is ready with some images missing"
+                : "Your ZIP is ready with a cleanup warning",
         failed: "The export could not finish",
         cancelled: "Export cancelled",
     }[job.state];
@@ -1051,7 +1064,7 @@ function JobView({
             <div className={`page-intro ${downloadable ? "result-intro" : ""}`}>
                 <div className="result-heading">
                     <div
-                        className={`outcome-icon ${downloadable && job.state === "completed" ? "success" : ""}`}
+                        className={`outcome-icon ${downloadable && job.state === "completed" ? "success" : downloadable && job.state === "completed_with_errors" ? "warning" : ""}`}
                     >
                         {done ? (
                             downloadable ? (
@@ -1103,6 +1116,9 @@ function JobView({
                                     ` · ${resultCounts.noImages} ${resultCounts.noImages === 1 ? "product had" : "products had"} no images`}
                             </p>
                             <p className="quiet">{`framepack-export-${new Date(job.createdAt).toISOString().slice(0, 10)}.zip`}</p>
+                            {job.failed > 0 && (
+                                <p className="result-warning">{description}</p>
+                            )}
                             {job.state === "completed_with_errors" &&
                                 job.failed === 0 && (
                                     <p className="result-warning">
@@ -1119,8 +1135,6 @@ function JobView({
                     <div className="result-download" ref={downloadRef}>
                         <button
                             className="button primary download-button"
-                            aria-hidden={showSticky || undefined}
-                            tabIndex={showSticky ? -1 : undefined}
                             disabled={!!busy || expired}
                             onClick={() => void download()}
                         >

@@ -11,8 +11,11 @@ import {
     Info,
     Image as ImageIcon,
 } from "lucide-react";
-import type { ArchiveContents } from "./api";
 import type { InputHTMLAttributes, ReactNode } from "react";
+import {
+    loadPrivateImage,
+    TransientPreviewError,
+} from "./private-image-request";
 
 export function Logo() {
     return (
@@ -270,23 +273,29 @@ export function PrivateImage({
     alt,
     className = "",
     showStatus = false,
+    onFailure,
 }: {
     src: string | null;
     alt: string;
     className?: string;
     showStatus?: boolean;
+    onFailure?: (retryable: boolean) => void;
 }) {
     const ref = useRef<HTMLSpanElement>(null);
     const [visible, setVisible] = useState(false);
     const [failed, setFailed] = useState(false);
-    const [loaded, setLoaded] = useState(false);
+    const [objectUrl, setObjectUrl] = useState<string | null>(null);
+    const failureRef = useRef(onFailure);
     useEffect(() => {
-        const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting) {
-                setVisible(true);
-                observer.disconnect();
-            }
-        });
+        failureRef.current = onFailure;
+    }, [onFailure]);
+    useEffect(() => {
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                setVisible(entry.isIntersecting);
+            },
+            { rootMargin: "500px 0px" },
+        );
         if (ref.current) observer.observe(ref.current);
         return () => observer.disconnect();
     }, []);
@@ -295,26 +304,40 @@ export function PrivateImage({
         /^\/api\/(imports|exports)\/[a-zA-Z0-9-]+\/(products\/[a-zA-Z0-9_-]+\/preview|images\/[a-f0-9]{64})$/.test(
             src,
         );
+    useEffect(() => {
+        if (!visible || !safe || !src) return;
+        const controller = new AbortController();
+        void loadPrivateImage(src, controller.signal)
+            .then((url) => {
+                if (controller.signal.aborted) URL.revokeObjectURL(url);
+                else setObjectUrl(url);
+            })
+            .catch((error: unknown) => {
+                if (!controller.signal.aborted) {
+                    setFailed(true);
+                    failureRef.current?.(
+                        error instanceof TransientPreviewError,
+                    );
+                }
+            });
+        return () => {
+            controller.abort();
+            setObjectUrl((url) => {
+                if (url) URL.revokeObjectURL(url);
+                return null;
+            });
+        };
+    }, [visible, safe, src]);
     return (
         <span ref={ref} className={`private-image ${className}`}>
-            {visible && safe && !failed ? (
+            {objectUrl && !failed ? (
                 <>
                     <img
-                        src={src}
+                        src={objectUrl}
                         alt={alt}
-                        loading="lazy"
                         decoding="async"
-                        onLoad={() => setLoaded(true)}
                         onError={() => setFailed(true)}
-                        style={
-                            showStatus && !loaded
-                                ? { visibility: "hidden" }
-                                : undefined
-                        }
                     />
-                    {showStatus && !loaded && (
-                        <span className="preview-placeholder">Loading…</span>
-                    )}
                 </>
             ) : (
                 <>
@@ -335,89 +358,6 @@ export function PrivateImage({
     );
 }
 
-export function ArchiveTree({
-    contents,
-    selected,
-    onSelect,
-}: {
-    contents: ArchiveContents;
-    selected: string | null;
-    onSelect: (id: string) => void;
-}) {
-    return (
-        <div
-            className="archive actual-archive"
-            aria-label="Actual ZIP contents"
-        >
-            <div className="archive-bar">
-                <span className="window-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                </span>
-                <FolderArchive size={18} />
-                <strong>{contents.fileName}</strong>
-            </div>
-            <div
-                className="actual-tree"
-                tabIndex={0}
-                aria-label="Scroll archive contents"
-            >
-                <div className="tree-folder">
-                    <Folder size={20} />
-                    <code>products/</code>
-                </div>
-                <div className="tree-branch">
-                    {contents.folders.map((folder) => (
-                        <div key={folder.productId} className="result-folder">
-                            <details
-                                open={contents.folders.length <= 3}
-                                className="folder-disclosure"
-                            >
-                                <summary
-                                    aria-label={`Toggle ${folder.title} files`}
-                                >
-                                    <ChevronRight size={16} />
-                                </summary>
-                                <ul>
-                                    {folder.files.map((file) => (
-                                        <li key={file.id}>
-                                            <ImageIcon size={17} />
-                                            <code>{file.name}</code>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </details>
-                            <button
-                                className="folder-filter"
-                                aria-pressed={selected === folder.productId}
-                                onClick={() => onSelect(folder.productId)}
-                            >
-                                <Folder size={19} />
-                                <code>
-                                    {folder.name
-                                        .split("/")
-                                        .filter(Boolean)
-                                        .at(-1)}
-                                    /
-                                </code>
-                                <span>{folder.files.length}</span>
-                            </button>
-                        </div>
-                    ))}
-                </div>
-                <ul className="report-tree">
-                    {contents.reports.map((report) => (
-                        <li key={report.name}>
-                            <FileText size={18} />
-                            <code>{report.name}</code>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        </div>
-    );
-}
 export function Dialog({
     onClose,
     onConfirm,

@@ -20,9 +20,9 @@ export function App() {
     const step =
         location.pathname === "/export"
             ? 0
-            : location.pathname.startsWith("/imports/")
+            : /^\/imports\/[^/]+$/.test(location.pathname)
               ? 1
-              : location.pathname.startsWith("/exports/")
+              : /^\/exports\/[^/]+$/.test(location.pathname)
                 ? location.pathname === `/exports/${finishedJob}`
                     ? 3
                     : 2

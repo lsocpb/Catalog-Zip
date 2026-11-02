@@ -2,51 +2,36 @@
 
 ## Current milestone/task
 
-Result-page refinement: compact download header, linked folder filters and paginated contained-image gallery with keyboard-accessible image dialog. The stable archive name uses the job's UTC creation date consistently in the UI, metadata and Content-Disposition. Typecheck, lint, build, 27 UI tests, 5 backend E2E and 13 API preview tests passed; Playwright MCP inspected 390x844, 768x1024, 1366x768, 1440x900 and 1920x1080. Screenshots: `.artifacts/result-page-refinement/` (before at 1440, after at all five sizes). Session, ownership, CSRF, Origin, lease and cleanup rules remain unchanged.
-
-Upload help refinement: grouped sample and Shopify instructions, with retention details in the existing disclosure. Verified at 390x844 and 1440x900; frontend typecheck, lint, build and UI tests were run. Other M5 changes remain in the working tree.
-
-**M5 redesign and approved owned previews implemented and verified locally; ready for review, not independently accepted.** See `docs/M5_REDESIGN.md`. No M6, commit, push or deployment. Working tree was clean at task start; index remains unchanged. Independent M4 R001-R006 re-review remains separate.
+Stabilization of the independent review of the last four M5 commits (`ad83be6..c777f55`). No M6, commit or deployment. Current HEAD remains `c777f55`; the task started with a clean working tree and index. See `docs/reviews/last-4-commits-fixes.md` for findings R001–R009 and H01.
 
 ## Completed behavior
 
-- Light folder/frame identity, self-hosted Inter, root 16/body 17px, task headings 32-40px, hero up to 64px and 48px controls. Landing demonstrates labelled CSV to folders to ZIP with reduced-motion-safe animation. Archive windows contain only files/folders and decorative dots; images live separately.
-- Whole-zone click/drop/native upload and public synthetic sample through the regular API. Review shows actual filename, Core counts, protected lazy thumbnails, important warnings and no-image reasons. Search/page 10 preserve mixed selection. Top sticky actions reserve normal-flow space and keyboard clearance.
-- Actual ZIP tree and separate paged gallery, native authenticated download, relative/browser-locale exact expiry, readable partial errors, cancel/delete/refresh/recovery.
-- Minimal owned preview endpoints reuse M2 downloader before export and existing ZIP leases afterwards. Bounded cache/rates/bytes/time/concurrency/storage reservations; no arbitrary URLs/paths, direct source images, extraction or extra retained copies. Core/CLI and security behavior remain intact. Schema 1 to 2 adds safe upload basename.
-- SPEC/plan/API/OpenAPI/README/PRODUCT/DESIGN and ADR 0007 document the approved scope change.
+- Import and result preview requests are bounded and cancellation-aware. Archive image reads reserve a reader slot for contents; import queue wait and fetch time have separate budgets. Transient failures are evicted from import single-flight; storage admission stays 429 `STORAGE_LIMIT`. Removed imports cannot recreate preview cache after a metadata/read race. Browser images request near the viewport, use four shared slots, bounded transient retries and manual result-thumbnail retry after exhaustion. Offscreen blob URLs are revoked.
+- The result page keeps the primary Download ZIP action in keyboard order when the sticky action appears. Quick Look closes symmetrically in StrictMode, keeps Tab inside and restores focus. New upload CTAs open `/export` while a previous task remains reachable by link. Partial success states the missing-image outcome above the fold. The route stepper uses exact route shapes and is reset after delete or unavailable results.
+- R008's sample-fetch error handling was already present and is now covered by a browser regression. The unused `ArchiveTree` component and its `.actual-tree` CSS were removed; its vacuous assertion was replaced with actual contents checks. The result gallery remains grouped by product folders without pagination or folder filters.
 
 ## Verification commands/results
 
-Executed on Windows using pinned SDK 10.0.201 installed in ignored `.artifacts/m5-redesign/dotnet/`, Node 20.19.5/npm 10.8.2 and Chromium.
+Pinned .NET SDK 10.0.201 from `.artifacts/m5-redesign/dotnet/`, Node 20.19.5 and Chromium on Windows. Offline synthetic/controlled transports only.
 
 | Check | Result |
 |---|---|
-| `npm ci` | PASS; zero audit vulnerabilities |
-| `npm run typecheck`, `npm run lint`, `npm run build` | PASS; upstream use-client notices nonfatal |
-| `npm test` | 25 PASS, including axe and preview/selection/focus/recovery |
-| `npm run test:e2e` | 5 PASS, actual HTTPS API/Core/SQLite/files/ZIP and metadata equality |
-| `npm run test:visual` | 13 PASS, including five real-backend viewport matrices |
-| `npm run test:proxy` | 1 PASS, real HTTPS Vite/cookie/Origin/CSRF |
 | `dotnet restore CatalogZip.slnx --locked-mode` | PASS |
-| `dotnet build CatalogZip.slnx --no-restore` | PASS; zero warnings/errors |
-| `dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/m5-redesign-test-results` | 317 PASS: 226 Core/CLI + 91 API, including 13 new preview cases |
-| `dotnet format CatalogZip.slnx --verify-no-changes --no-restore` | PASS |
-| Impeccable detector/hook | No deterministic findings; detector `[]` |
-| `git diff --check` with local safe.directory option | PASS; index unchanged |
+| `dotnet build CatalogZip.slnx --no-restore` | PASS, zero warnings/errors |
+| `dotnet test CatalogZip.slnx --no-build --no-restore --logger trx --results-directory .artifacts/review-last4-fixes-test-results` | PASS outside sandbox: 322 tests (226 Core/CLI + 96 API). Initial sandbox run failed two Windows certificate tests; the unsandboxed rerun passed. |
+| `dotnet format CatalogZip.slnx --verify-no-changes --no-restore` | PASS after formatting the changed import preview file |
+| `npm run typecheck`, `npm run lint`, `npm run build` | PASS; nonfatal upstream Vite `use client` notices |
+| `npm test` | PASS: 47/47 UI tests, including the formerly failing sticky test, 24-image gallery at 390×844 and 1440×900, manual 429 retry and CTA after expiry/delete |
+| `npm run test:e2e` | PASS: 5/5 real HTTPS backend E2E after making the download selector explicit for two accessible buttons |
+| `npm run test:proxy` | PASS: 1/1 HTTPS Vite proxy |
+| `git diff --check` | PASS after final documentation and UI follow-up |
 
-MCP and repeatable captures verified **390x844, 768x1024, 1366x768, 1440x900, 1920x1080**: landing, upload/error, review/details, processing/cancelled, full/partial result, dialog and Help. Zoom/visual scale 1, DPR about 1, loaded Inter/icons, no document overflow, visible sticky focus. Final MCP console: zero errors/warnings. Production refresh works; API misses remain problem JSON.
-
-Evidence: `.artifacts/m5-redesign/before-*.png` (1440 baseline), `after/` (55 screenshots + five measurements), MCP console/network logs; backend TRX in `.artifacts/m5-redesign-test-results/`. Tests use synthetic data and controlled local image transport, without Shopify/Internet. Restart the isolated harness between repeated large matrices to avoid the unchanged hourly IP quota.
-
-A separate Impeccable finish reviewer inspected all 55 captures, then reopened 30 affected captures and scored five fixes resolved: sticky obstruction, upload spacing, small supporting type, partial-error copy/count grammar and a capture focus artifact. Its SHIP verdict is limited to that internal correction pass; it is not independent acceptance.
+Playwright exercised 24-image result galleries at 390×844 and 1440×900, import preview overload, 429 recovery, queued-request navigation, sticky keyboard access, Quick Look in StrictMode, terminal and active-task upload, partial success, delete/expiry and client-side 404 routing. Browser captures for both sizes: `.artifacts/review-last4-fixes/`. API TRX: `.artifacts/review-last4-fixes-test-results/`.
 
 ## Known gaps/blockers
 
-No implementation or verification blocker. Oversized/unavailable import previews use placeholders without affecting export. Result thumbnails stream original validated bytes without resizing/full-decoding promises. Native transfer completion and post-preflight failures remain browser-managed. New requests enforce server expiry/delete; previously received bytes cannot be revoked.
-
-Physical devices, manual screen readers, Firefox/WebKit, Linux/macOS, sustained load and public-beta readiness remain unverified. Existing private-root/SQLite cleanup/forensic-erasure limits remain. No instant erasure claim or independent acceptance.
+H01's predicted browser-memory pressure at a full 1,000-image/500 MiB export remains unmeasured on constrained mobile hardware. Offscreen object URLs are released, but a device-level memory budget is not established. Physical mobile devices, screen readers, Firefox/WebKit, sustained concurrent load and public beta readiness remain outside this local verification. Browser-managed download completion is not asserted by the stepper. No live Shopify CDN test was run.
 
 ## Next concrete action
 
-Review redesign evidence, ADR 0007/API bounds, cache/lease/storage paths and migration. Complete outstanding independent M4/M5 review before separately authorized M6 work. No automatic commit or deployment.
+Request independent re-review of the stabilization report and captures. M6 requires a separate task.

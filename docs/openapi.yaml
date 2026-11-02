@@ -72,7 +72,7 @@ paths:
         schema: { type: string }
     get:
       operationId: previewProductImage
-      description: Owned available import. Bounded representative image via M2 downloader. No URL/query parameters. Failure is independent of export.
+      description: Owned available import. Bounded representative image via M2 downloader. Five seconds queue wait and ten seconds execution by default. No URL/query parameters. Failure is independent of export.
       responses:
         '200':
           description: Validated original image bytes, no-store and nosniff.
@@ -80,7 +80,10 @@ paths:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
             image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+        '504': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /api/exports/{id}/contents:
     parameters:
