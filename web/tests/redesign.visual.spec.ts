@@ -10,7 +10,7 @@ for (const [width, height] of [
     [1920, 1080],
 ]) {
     test(`real redesign flow at ${width}x${height}`, async ({ page }) => {
-        const output = "../.artifacts/m5-redesign/after";
+        const output = "../.artifacts/unified-ui/real";
         await mkdir(output, { recursive: true });
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -91,7 +91,7 @@ for (const [width, height] of [
             page.getByRole("heading", { name: "Your ZIP is ready" }),
         ).toBeVisible();
         await expect(page.getByLabel("Actual ZIP contents")).toBeVisible();
-        await page.locator(".result-gallery").scrollIntoViewIfNeeded();
+        await page.locator(".result-gallery").last().scrollIntoViewIfNeeded();
         await expect
             .poll(() =>
                 page
@@ -119,7 +119,7 @@ for (const [width, height] of [
             .getByRole("button", { name: "Create ZIP", exact: true })
             .click();
         await expect(
-            page.getByRole("heading", { name: "Your ZIP is ready" }),
+            page.getByRole("heading", { name: "Your ZIP is ready with some images missing" }),
         ).toBeVisible();
         await page.getByLabel("Actual ZIP contents").waitFor();
         await page.locator(".result-gallery").scrollIntoViewIfNeeded();

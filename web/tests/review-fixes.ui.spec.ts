@@ -411,11 +411,8 @@ test("deleting a result removes the Download step", async ({ page }) => {
     await expect(
         page.getByRole("heading", { name: "Export deleted" }),
     ).toBeVisible();
-    await expect(
-        page
-            .getByRole("navigation", { name: "Export progress" })
-            .locator('[aria-current="step"]'),
-    ).toContainText("Export");
+    await expect(page.getByText("Export ended", { exact: true })).toBeVisible();
+    await expect(page.locator('.steps [aria-current="step"]')).toHaveCount(0);
 });
 
 for (const state of [

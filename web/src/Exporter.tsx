@@ -47,7 +47,10 @@ export function Exporter({
     onTerminal,
 }: {
     mode: "upload" | "review" | "job";
-    onTerminal?: (id: string | null) => void;
+    onTerminal?: (progress: {
+        id: string;
+        status: "active" | "ready" | "stopped";
+    }) => void;
 }) {
     const { id } = useParams();
     // Keyed by route in main.tsx: older responses cannot change a newer resource.
@@ -172,7 +175,6 @@ function Upload() {
             >
                 <div className="upload-symbol" aria-hidden="true">
                     <FolderUp size={56} strokeWidth={1.25} />
-                    <span>CSV</span>
                 </div>
                 <h2>
                     {busy ? "Reading your catalogue…" : "Drop your CSV here"}
@@ -242,7 +244,10 @@ function Upload() {
                     </section>
                 </div>
                 <div className="upload-retention">
-                    <p>Files are stored temporarily.</p>
+                    <p>
+                        Imports last one hour, or while an active job needs
+                        them. Completed results are available for one hour.
+                    </p>
                     <Disclosure
                         title="File limits & privacy"
                         className="upload-explanation"
@@ -448,6 +453,17 @@ function Review({ id }: { id: string }) {
                     {busy === "replace" ? "Replacing…" : "Replace file"}
                 </button>
             </section>
+            {preview.counts.noImageProductCount > 0 && (
+                <p className="review-no-images" role="status">
+                    {preview.counts.noImageProductCount}{" "}
+                    {preview.counts.noImageProductCount === 1
+                        ? "product has"
+                        : "products have"}{" "}
+                    no images. You can include{" "}
+                    {preview.counts.noImageProductCount === 1 ? "it" : "them"}{" "}
+                    in the manifest.
+                </p>
+            )}
             {importantWarnings.length > 0 && (
                 <Notice>
                     {importantWarnings.length}{" "}
@@ -655,6 +671,11 @@ function Review({ id }: { id: string }) {
                                         {product.title || product.handle}
                                     </strong>
                                     <code>{product.handle}</code>
+                                    {product.skus.length > 0 && (
+                                        <span className="product-skus">
+                                            SKU: {product.skus.join(", ")}
+                                        </span>
+                                    )}
                                     {preview.diagnostics.some(
                                         (d) =>
                                             d.productId === product.productId &&
@@ -675,7 +696,7 @@ function Review({ id }: { id: string }) {
                                 }
                             >
                                 {product.hasImages
-                                    ? `${product.imageCount ?? ""} ${product.imageCount === 1 ? "image" : "images"}`
+                                    ? `${product.imageCount ?? ""} ${product.imageCount === 1 ? "image link" : "image links"}`
                                     : "No images"}
                                 {!product.hasImages && (
                                     <small>No image links in this CSV</small>
@@ -770,7 +791,10 @@ function JobView({
     onTerminal,
 }: {
     id: string;
-    onTerminal?: (id: string | null) => void;
+    onTerminal?: (progress: {
+        id: string;
+        status: "active" | "ready" | "stopped";
+    }) => void;
 }) {
     const navigate = useNavigate();
     const [job, setJob] = useState<Job | null>(null);
@@ -796,8 +820,8 @@ function JobView({
     const previewUnavailable = useCallback(() => {
         setMissing(true);
         remember(null);
-        onTerminal?.(null);
-    }, [onTerminal]);
+        onTerminal?.({ id, status: "stopped" });
+    }, [id, onTerminal]);
     const [reload, setReload] = useState(0);
     const lock = useRef(false);
     const downloadRef = useRef<HTMLDivElement>(null);
@@ -822,13 +846,33 @@ function JobView({
         return () => observer.disconnect();
     }, [job?.downloadAvailable, deleted, missing]);
     useEffect(() => {
-        const timer = setInterval(() => setClockNow(Date.now()), 1000);
-        return () => clearInterval(timer);
+        const refresh = () => setClockNow(Date.now());
+        const timer = setInterval(refresh, 1000);
+        document.addEventListener("visibilitychange", refresh);
+        window.addEventListener("focus", refresh);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+            window.removeEventListener("focus", refresh);
+        };
     }, []);
     useEffect(() => {
-        if (job?.expiresAt && clockNow >= new Date(job.expiresAt).getTime())
-            onTerminal?.(null);
-    }, [job?.expiresAt, clockNow, onTerminal]);
+        if (!job || missing || deleted) return;
+        const successful =
+            job.state === "completed" || job.state === "completed_with_errors";
+        const available =
+            successful &&
+            job.downloadAvailable &&
+            (!job.expiresAt || clockNow < new Date(job.expiresAt).getTime());
+        onTerminal?.({
+            id,
+            status: !api.terminal(job)
+                ? "active"
+                : available
+                  ? "ready"
+                  : "stopped",
+        });
+    }, [id, job, clockNow, missing, deleted, onTerminal]);
     useEffect(() => {
         if (deleted || missing) return;
         const controller = new AbortController();
@@ -850,29 +894,15 @@ function JobView({
                 setJob(result);
                 setError(null);
                 remember(`/exports/${id}`);
-                if (result.downloadAvailable) onTerminal?.(id);
                 if (!api.terminal(result))
                     timer = setTimeout(() => void poll(), 2000);
-                else if (result.expiresAt)
-                    timer = setTimeout(
-                        () => void poll(),
-                        Math.max(
-                            1000,
-                            Math.min(
-                                2147483647,
-                                new Date(result.expiresAt).getTime() -
-                                    Date.now() +
-                                    100,
-                            ),
-                        ),
-                    );
             } catch (failure) {
                 if (isAborted(failure)) return;
                 setError(api.errorText(failure));
                 if (unavailable(failure)) {
                     setMissing(true);
                     remember(null);
-                    onTerminal?.(null);
+                    onTerminal?.({ id, status: "stopped" });
                 }
                 // Stop on network errors. Explicit retry starts exactly one polling loop.
             }
@@ -898,6 +928,7 @@ function JobView({
             if (unavailable(failure)) {
                 setMissing(true);
                 remember(null);
+                onTerminal?.({ id, status: "stopped" });
             }
         } finally {
             lock.current = false;
@@ -913,13 +944,13 @@ function JobView({
             await api.mutate(`/api/exports/${id}`, "DELETE");
             remember(null);
             setDeleted(true);
-            onTerminal?.(null);
+            onTerminal?.({ id, status: "stopped" });
             setDialog(false);
         } catch (failure) {
             if (unavailable(failure)) {
                 remember(null);
                 setMissing(true);
-                onTerminal?.(null);
+                onTerminal?.({ id, status: "stopped" });
                 setDialog(false);
             } else setDialogError(api.errorText(failure));
         } finally {
@@ -949,6 +980,7 @@ function JobView({
             if (unavailable(failure)) {
                 setMissing(true);
                 remember(null);
+                onTerminal?.({ id, status: "stopped" });
             }
         } finally {
             lock.current = false;
@@ -1023,11 +1055,14 @@ function JobView({
             </div>
         );
     const done = api.terminal(job);
-    const downloadable =
-        job.downloadAvailable &&
-        ["completed", "completed_with_errors"].includes(job.state);
+    const successful = ["completed", "completed_with_errors"].includes(
+        job.state,
+    );
     const expired =
-        !!job.expiresAt && clockNow >= new Date(job.expiresAt).getTime();
+        successful &&
+        (!job.downloadAvailable ||
+            (!!job.expiresAt && clockNow >= new Date(job.expiresAt).getTime()));
+    const downloadable = successful && !expired;
     const title = {
         queued: "Your export is queued",
         downloading: "Collecting your images",
@@ -1097,10 +1132,16 @@ function JobView({
                                 <FileText size={28} />
                             )
                         ) : (
-                            <LoaderCircle className="spin" size={28} />
+                            <FolderArchive className="job-activity" size={28} />
                         )}
                     </div>
-                    <h1>{title}</h1>
+                    <h1>
+                        {expired
+                            ? "Export expired"
+                            : waiting
+                              ? "Cancelling your export"
+                              : title}
+                    </h1>
                     {downloadable ? (
                         <>
                             <p>
@@ -1128,7 +1169,15 @@ function JobView({
                                 )}
                         </>
                     ) : (
-                        <p className="lead">{description}</p>
+                        <p className="lead">
+                            {expired
+                                ? job.summary
+                                    ? `This export prepared ${job.summary.archiveImageCount} ${job.summary.archiveImageCount === 1 ? "image" : "images"}, but its files are no longer available.`
+                                    : "This export is complete, but its files are no longer available."
+                                : waiting
+                                  ? "The server is stopping the export and cleaning up temporary files."
+                                  : description}
+                        </p>
                     )}
                 </div>
                 {downloadable && (
@@ -1146,7 +1195,10 @@ function JobView({
                                   : `Download ZIP${resultCounts?.archiveBytes != null ? ` · ${formatBytes(resultCounts.archiveBytes)}` : ""}`}
                         </button>
                         <p className="quiet">
-                            <Availability value={job.expiresAt!} />
+                            <Availability
+                                value={job.expiresAt!}
+                                now={clockNow}
+                            />
                         </p>
                     </div>
                 )}
@@ -1162,87 +1214,83 @@ function JobView({
                     </button>
                 </>
             )}
-            <section
-                className={`job-card panel ${downloadable ? "result-card" : ""}`}
-                aria-label="Export status"
-            >
-                {downloadable ? (
-                    <>
-                        {downloadStarted && (
-                            <Notice>
-                                Download requested. Check your browser’s
-                                downloads for progress and completion.
-                            </Notice>
-                        )}
-                        <ResultPreview
-                            id={id}
-                            onUnavailable={previewUnavailable}
-                            onSummary={receiveResultCounts}
-                            expired={expired}
-                        />
-                    </>
-                ) : (
-                    <>
-                        <p className="job-phase" role="status">
-                            {waiting
-                                ? "Cancellation requested. Waiting for the server to confirm the final outcome…"
-                                : title}
-                        </p>
-                        {!done && (
-                            <>
-                                <progress
-                                    aria-label="Image sources processed"
-                                    value={job.processed}
-                                    max={Math.max(1, job.sourceCount)}
-                                />
-                                <p className="quiet">
-                                    Source progress only. The ZIP is ready after
-                                    packaging completes.
-                                </p>
-                            </>
-                        )}
-                        <dl className="job-counts">
-                            <div>
-                                <dt>Sources processed</dt>
-                                <dd>
-                                    {job.processed} / {job.sourceCount}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt>Downloaded sources</dt>
-                                <dd>{job.succeeded}</dd>
-                            </div>
-                            <div>
-                                <dt>Failed sources</dt>
-                                <dd>{job.failed}</dd>
-                            </div>
-                        </dl>
-                        {!done && (
-                            <p className="quiet">
-                                Deadline: {formatDate(job.deadline)}. You can
-                                leave this page and return in the same browser
-                                session.
-                            </p>
-                        )}
-                    </>
-                )}
-                {job.summary?.isPartialImport && (
-                    <Notice>
-                        The import contained skipped records. See the reports
-                        for catalogue warnings.
-                    </Notice>
-                )}
-                {job.summary && (
-                    <Disclosure
-                        title={
-                            job.failed > 0
-                                ? "View error details"
-                                : "Export details"
-                        }
-                        className="export-details"
+            {expired ? (
+                <div className="expired-action">
+                    <button
+                        className="button primary"
+                        onClick={() => {
+                            remember(null);
+                            navigate("/export");
+                        }}
                     >
-                        {downloadable && (
-                            <dl className="source-details">
+                        Start another export
+                    </button>
+                </div>
+            ) : (
+                <section
+                    className={`job-card panel ${downloadable ? "result-card" : ""}`}
+                    aria-label="Export status"
+                >
+                    {downloadable ? (
+                        <>
+                            {downloadStarted && (
+                                <Notice>
+                                    Download requested. Check your browser’s
+                                    downloads for progress and completion.
+                                </Notice>
+                            )}
+                            <ResultPreview
+                                id={id}
+                                onUnavailable={previewUnavailable}
+                                onSummary={receiveResultCounts}
+                                expired={expired}
+                            />
+                        </>
+                    ) : (
+                        <>
+                            {!done && (
+                                <p className="job-phase" role="status">
+                                    {waiting
+                                        ? "Cancellation requested. Waiting for the server to confirm the final outcome…"
+                                        : job.state === "downloading"
+                                          ? "Downloading image sources"
+                                          : job.state === "packaging"
+                                            ? "Preparing files and reports"
+                                            : "Waiting for the export to start"}
+                                </p>
+                            )}
+                            {!done && (
+                                <>
+                                    <progress
+                                        aria-label={
+                                            job.state === "downloading" &&
+                                            !waiting
+                                                ? "Image sources processed"
+                                                : waiting
+                                                  ? "Cancelling export"
+                                                  : job.state === "packaging"
+                                                    ? "Packaging ZIP"
+                                                    : "Waiting for export"
+                                        }
+                                        value={
+                                            job.state === "downloading" &&
+                                            !waiting
+                                                ? job.processed
+                                                : undefined
+                                        }
+                                        max={Math.max(1, job.sourceCount)}
+                                    />
+                                    {job.state === "downloading" &&
+                                        !waiting && (
+                                            <p className="quiet">
+                                                Image links are checked as they
+                                                are downloaded. The ZIP is ready
+                                                after packaging.
+                                            </p>
+                                        )}
+                                </>
+                            )}
+                            <dl className="job-counts">
                                 <div>
                                     <dt>Sources processed</dt>
                                     <dd>
@@ -1258,10 +1306,52 @@ function JobView({
                                     <dd>{job.failed}</dd>
                                 </div>
                             </dl>
-                        )}
-                        <ul>
-                            {Object.entries(job.summary.sourceErrorCounts).map(
-                                ([code, count]) => (
+                            {!done && (
+                                <p className="quiet">
+                                    Deadline: {formatDate(job.deadline)}. You
+                                    can leave this page and return in the same
+                                    browser session.
+                                </p>
+                            )}
+                        </>
+                    )}
+                    {job.summary?.isPartialImport && (
+                        <Notice>
+                            The import contained skipped records. See the
+                            reports for catalogue warnings.
+                        </Notice>
+                    )}
+                    {job.summary && (
+                        <Disclosure
+                            title={
+                                job.failed > 0
+                                    ? "View error details"
+                                    : "Export details"
+                            }
+                            className="export-details"
+                        >
+                            {downloadable && (
+                                <dl className="source-details">
+                                    <div>
+                                        <dt>Sources processed</dt>
+                                        <dd>
+                                            {job.processed} / {job.sourceCount}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt>Downloaded sources</dt>
+                                        <dd>{job.succeeded}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Failed sources</dt>
+                                        <dd>{job.failed}</dd>
+                                    </div>
+                                </dl>
+                            )}
+                            <ul>
+                                {Object.entries(
+                                    job.summary.sourceErrorCounts,
+                                ).map(([code, count]) => (
                                     <li key={code}>
                                         <span>
                                             {sourceErrorText(code)} · {count}{" "}
@@ -1269,67 +1359,64 @@ function JobView({
                                         </span>{" "}
                                         <code>{code}</code>
                                     </li>
-                                ),
-                            )}
-                            {job.summary.cleanupErrors.map((code, i) => (
-                                <li key={i}>
-                                    <code>{code}</code> · Server cleanup needs
-                                    another attempt.
-                                </li>
-                            ))}
-                        </ul>
-                        <p className="quiet">
-                            {job.failed > 0
-                                ? "Check errors.csv for the missing links. If they have changed, export a fresh Shopify CSV and try again. Your available images are included in this ZIP."
-                                : "File and variant details are in manifest.csv. Any catalogue warnings are listed in errors.csv."}
-                        </p>
-                    </Disclosure>
-                )}
-            </section>
-            <div className="job-actions">
-                {!done ? (
-                    <button
-                        className="button"
-                        onClick={() => void cancel()}
-                        disabled={!!busy || waiting}
-                    >
-                        {waiting
-                            ? "Waiting for cancellation…"
-                            : "Cancel export"}
-                    </button>
-                ) : (
-                    <>
+                                ))}
+                                {job.summary.cleanupErrors.map((code, i) => (
+                                    <li key={i}>
+                                        <code>{code}</code> · Server cleanup
+                                        needs another attempt.
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="quiet">
+                                {job.failed > 0
+                                    ? "Check errors.csv for the missing links. If they have changed, export a fresh Shopify CSV and try again. Your available images are included in this ZIP."
+                                    : "File and variant details are in manifest.csv. Any catalogue warnings are listed in errors.csv."}
+                            </p>
+                        </Disclosure>
+                    )}
+                </section>
+            )}
+            {!expired && (
+                <div className="job-actions">
+                    {!done ? (
                         <button
                             className="button"
-                            onClick={() => void another()}
-                            disabled={!!busy}
+                            onClick={() => void cancel()}
+                            disabled={!!busy || waiting}
                         >
-                            Start another export
-                            <ArrowRight size={16} />
+                            {waiting
+                                ? "Waiting for cancellation…"
+                                : "Cancel export"}
                         </button>
-                        <button
-                            className="text-button secondary-text"
-                            onClick={() => setDialog(true)}
-                            disabled={!!busy}
-                        >
-                            <Trash2 size={16} />
-                            Delete export
-                        </button>
-                    </>
-                )}
-            </div>
+                    ) : (
+                        <>
+                            <button
+                                className="button"
+                                onClick={() => void another()}
+                                disabled={!!busy}
+                            >
+                                Start another export
+                                <ArrowRight size={16} />
+                            </button>
+                            <button
+                                className="text-button secondary-text"
+                                onClick={() => setDialog(true)}
+                                disabled={!!busy}
+                            >
+                                <Trash2 size={16} />
+                                Delete export
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
             {downloadable && showSticky && !expired && (
                 <div
                     className="sticky-download"
                     role="region"
                     aria-label="Download export"
                 >
-                    <span>
-                        ZIP ready ·{" "}
-                        {resultCounts?.archiveBytes != null
-                            ? formatBytes(resultCounts.archiveBytes)
-                            : "Ready to download"}
-                    </span>
+                    <span>ZIP ready</span>
                     <button
                         className="button primary"
                         disabled={!!busy}
@@ -1363,7 +1450,7 @@ function JobView({
     );
 }
 function formatDate(value: string) {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat("en", {
         dateStyle: "medium",
         timeStyle: "short",
     }).format(new Date(value));
@@ -1383,12 +1470,7 @@ function sourceErrorText(code: string) {
     );
 }
 
-function Availability({ value }: { value: string }) {
-    const [now, setNow] = useState(Date.now);
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 60_000);
-        return () => clearInterval(timer);
-    }, []);
+function Availability({ value, now }: { value: string; now: number }) {
     const minutes = Math.max(
         0,
         Math.ceil((new Date(value).getTime() - now) / 60_000),

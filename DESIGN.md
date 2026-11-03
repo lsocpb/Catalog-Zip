@@ -2,13 +2,13 @@
 name: Framepack
 description: A calm, precise visual system for clearly organized image exports.
 colors:
-    canvas: "#fafaf8"
+    canvas: "#f5f8fd"
     surface: "#fff"
-    ink: "#1d1d1f"
-    muted: "#646464"
-    blue: "#0069df"
-    blue-hover: "#0059bf"
-    border: "#dfe2e9"
+    ink: "#17253d"
+    muted: "#52647e"
+    blue: "#164fd8"
+    blue-hover: "#103fac"
+    border: "#dbe3ef"
     success: "#21684b"
     warning: "#80520b"
     error: "#a42c32"
@@ -62,7 +62,7 @@ typography:
         lineHeight: 1.6
 rounded:
     tag: "4px"
-    control: "8px"
+    control: "9px"
     surface: "16px"
 spacing:
     space-1: "4px"
@@ -120,7 +120,15 @@ components:
 
 # Design System: Framepack
 
+## Landing direction (2026-11-02)
+
+The marketing landing uses locally hosted Inter Variable for both display and interface copy, with weight 600 and restrained negative tracking for headings. Its hero is 79–80px at the tested desktop widths and 42px at 390px; section headings are 36–44px on desktop and 32px on mobile. The shared interface uses the same ink and cobalt palette, cool light canvas, and floating white navigation. The centred hero introduces a single example CSV-to-ZIP transformation. Its folder and report names follow the archive contract; the demonstration plays once when visible, has a replay control, and shows the completed state under reduced motion. `web/src/landing.css` scopes these choices to the landing. The application and Help continue to use the Inter-based system described below.
+
 ## Overview
+
+### Shared application surfaces
+
+`app-system.css` provides the shared cool canvas, ink and cobalt tokens, surface radius, shadow, spacing inherited from the base system, and sticky/action/dialog layers. The floating header has the same width and logo placement on landing and app routes; on narrow screens the app stepper moves into a second row. Review actions stick immediately below the measured header, with a non-interactive opaque bridge and focus scroll clearance. Completed steps have visible checks; terminal outcomes use a neutral process status. Product rows show image links rather than implying that downloads have been verified. Processing uses real source counts and an indeterminate indicator when no stage progress is available. Result folders use a 260px metadata column beside the image grid on desktop and stack on mobile; images remain protected, lazy and grouped by the actual archive. Expired results retain a historical summary while previews and download actions are removed.
 
 **Creative North Star: "Product folders. Traceable files."**
 
@@ -128,7 +136,7 @@ A calm, precise system makes the export mechanism visible through a light archiv
 
 The folder and archive frame form the recurring identity. The landing's archive window contains folders and file names; the result instead groups protected images directly under their actual product folders. The landing demonstrates a CSV becoming organized files through a short, once-only animation. Preserve Inter, the light graphite-gray-blue palette and the three decorative archive dots on the landing.
 
-This record extracts the shipped cascade in `web/src/styles.css` followed by `web/src/redesign.css`, and the shared React components. Product semantics and preview contracts belong to [SPEC](docs/SPEC.md) and [API](docs/API.md); this file defines their visual expression. Route modes and composition remain in surface briefs.
+This record describes the shipped cascade in `web/src/styles.css`, `web/src/redesign.css`, `web/src/landing.css` and `web/src/app-system.css`, and the shared React components. Product semantics and preview contracts belong to [SPEC](docs/SPEC.md) and [API](docs/API.md); this file defines their visual expression. Route modes and composition remain in surface briefs.
 
 **Key Characteristics:**
 
@@ -180,9 +188,9 @@ Inter provides one consistent voice from headings to controls. Headings balance 
 
 ## Layout
 
-The reused spacing rhythm is recorded in frontmatter. Container maxima are `1200px` for landing/general pages, `1160px` for review, `740px` for upload and `1120px` for completed results. Processing jobs retain a focused `760px` maximum; result introduction and download block use `720px`. General containers leave at least `32px` on each side on wide screens and `20px` on narrow screens. Upload's narrow wrapper uses `24px` wide-screen side clearance.
+The reused spacing rhythm is recorded in frontmatter. The shared header, general pages, review and completed results use a `1120px` maximum; upload uses a `740px` maximum. Processing jobs retain a focused `760px` maximum; result introduction and download block use `720px`. General containers leave at least `32px` on each side on wide screens and `20px` on narrow screens. Upload's narrow wrapper uses `24px` wide-screen side clearance.
 
-Review reserves the action bar in the DOM before the product list. It sticks `12px` from the viewport top (`8px` on mobile), with an opaque white background, border and restrained shadow. Its minimum height is `82px`; interactive review elements have `scroll-margin-block: 160px 24px` to protect keyboard focus. The mobile bar keeps the selection count and primary action on one row; the file-replacement action remains above it.
+Review reserves the action bar in the DOM before the product list. It sticks below the measured shared header, with an opaque white background, border and restrained shadow. Its minimum height is `82px`; interactive review elements have extra scroll margin above them to protect keyboard focus. The mobile bar keeps the selection count and primary action on one row; the file-replacement action remains above it.
 
 At `1000px`, gaps reduce and the review toolbar wraps. At `760px`, major columns stack, export progress gets its own header row, search gets a full row and product rows stack image counts beneath the product label. Result groups use a two-column image grid on mobile. Long titles, handles, paths and diagnostics wrap; the result has one document scroll. Footer content remains in document flow.
 
@@ -227,7 +235,7 @@ White panels use surface corners and fine borders without default elevation. Pad
 
 ### Navigation
 
-The white header places the wordmark opposite quiet links and a primary action where applicable. Export progress is an ordered four-step list: current step has a white inset capsule and blue text; completed steps use SVG checks. The footer repeats the quiet white surface and border.
+The shared sticky header uses the same floating white surface and width on marketing and application routes; the application places the stepper between the wordmark and Help, with a second stepper row on mobile. Export progress is an ordered four-step list: current step has a white inset capsule and blue text; completed steps use SVG checks. The footer repeats the quiet white surface and border.
 
 ### Tags and Notices
 
@@ -235,9 +243,9 @@ Tags are compact bordered canvas labels. EXAMPLE identifies illustrative archive
 
 ### Signature Archive
 
-The white framed ZIP window has a compact title bar and three decorative dots. Its contents are folders, file names and reports; folder icons are blue and file icons neutral. The landing labels its demonstration EXAMPLE, places a separate CSV ticket above it and ends the frame with a quiet ready line. Review uses one compact example tree directly in its disclosure, without another card or merchant-specific names.
+The white framed example has a compact title bar and three decorative dots. It shows CSV rows beside product folders, file names and reports; folder icons are blue and file icons neutral. The landing labels its demonstration EXAMPLE and ends the frame with a quiet ready line. Review uses one compact example tree directly in its disclosure, without another card or merchant-specific names.
 
-Completed results use a compact heading and download row. One searchable view groups images beneath their actual product and folder names, with no separate tree or image pagination. A compact download bar appears only after the primary action leaves the viewport; the layout reserves room for it. Actual names, counts and archive size come from the contents service. See SPEC and API for ownership, availability and failure semantics.
+Completed results use a compact heading and download row. One searchable view groups images beneath their actual product and folder names, with no separate tree or image pagination. Each desktop folder group has a 260px metadata column next to its image grid; on mobile metadata stacks above two image columns. A compact download bar appears only after the primary action leaves the viewport; the layout reserves room for it. Actual names, counts and archive size come from the contents service. See SPEC and API for ownership, availability and failure semantics.
 
 ### Product Previews and Result Gallery
 
@@ -251,7 +259,7 @@ Use the shared native details/summary component for FAQ, upload explanations, ca
 
 ### Focus, Motion and Confirmation
 
-Button color transitions last `0.15s`; upload hover/drag transitions use `0.18s`; disclosure chevrons use `0.16s ease-out`. Loading uses a `1.2s` linear spinner. The landing runs its CSV ticket (`0.5s`), folder reveals (`0.55s`), file arrivals (`0.6s`) and ready line (`0.5s` after a `1s` delay) once. Ticket, folder and file motion use `cubic-bezier(0.16, 1, 0.3, 1)`; there is no repeating decorative loop. Reduced-motion preference removes animation and transitions and disables smooth scrolling, leaving the full demonstration visible. Native confirmation dialogs use the surface corners, shared shadow, dimmed backdrop and explicit keep/delete actions.
+Button color transitions last `0.15s`; upload hover/drag transitions use `0.18s`; disclosure chevrons use `0.16s ease-out`. The landing demonstrates CSV rows, folders, files, reports and a ready ZIP once, with staggered `0.5s` entrances and an explicit replay. Active processing uses a subtle folder motion. Reduced-motion preference removes animation and transitions and disables smooth scrolling, leaving the full demonstration visible. Native confirmation dialogs use the surface corners, shared shadow, dimmed backdrop and explicit keep/delete actions.
 
 ## Do's and Don'ts
 

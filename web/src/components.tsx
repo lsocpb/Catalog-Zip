@@ -27,9 +27,44 @@ export function Logo() {
         </Link>
     );
 }
-export function Header({ step }: { step?: number }) {
+export function Header({
+    step,
+    landing = false,
+    terminal = false,
+}: {
+    step?: number;
+    landing?: boolean;
+    terminal?: boolean;
+}) {
+    const header = useRef<HTMLElement>(null);
+    useEffect(() => {
+        const element = header.current;
+        if (!element) return;
+        const measure = () => {
+            const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            document.documentElement.style.setProperty(
+                "--header-height",
+                `${element.getBoundingClientRect().height / zoom}px`,
+            );
+        };
+        measure();
+        const observer =
+            typeof ResizeObserver === "undefined"
+                ? null
+                : new ResizeObserver(measure);
+        observer?.observe(element);
+        window.addEventListener("resize", measure);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", measure);
+            document.documentElement.style.removeProperty("--header-height");
+        };
+    }, []);
     return (
-        <header className="site-header">
+        <header
+            ref={header}
+            className={`site-header ${landing ? "landing-header" : step !== undefined || terminal ? "workflow-header" : "simple-header"}`}
+        >
             <div className="header-inner">
                 <Logo />
                 {step !== undefined && (
@@ -45,9 +80,27 @@ export function Header({ step }: { step?: number }) {
                                     >
                                         <span>
                                             {i < step ? (
-                                                <Check size={13} />
+                                                <>
+                                                    <Check
+                                                        size={13}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span className="visually-hidden">
+                                                        Completed:{" "}
+                                                    </span>
+                                                </>
                                             ) : (
-                                                <span className="step-dot" />
+                                                <>
+                                                    <span
+                                                        className="step-dot"
+                                                        aria-hidden="true"
+                                                    />
+                                                    {i > step && (
+                                                        <span className="visually-hidden">
+                                                            Upcoming:{" "}
+                                                        </span>
+                                                    )}
+                                                </>
                                             )}
                                             {text}
                                         </span>
@@ -58,14 +111,26 @@ export function Header({ step }: { step?: number }) {
                         </ol>
                     </nav>
                 )}
+                {terminal && (
+                    <div className="steps terminal-step" role="status">
+                        Export ended
+                    </div>
+                )}
                 <nav aria-label="Main navigation">
-                    {step === undefined && (
+                    {step === undefined && !terminal && (
                         <Link className="how-link" to="/#how-it-works">
                             How it works
                         </Link>
                     )}
-                    <Link to="/help">Help</Link>
-                    {step === undefined && (
+                    {landing && (
+                        <Link className="inside-link" to="/#whats-inside">
+                            What’s inside
+                        </Link>
+                    )}
+                    <Link className="header-help" to="/help">
+                        Help
+                    </Link>
+                    {step === undefined && !terminal && (
                         <Link className="button small" to="/export">
                             Upload CSV
                         </Link>

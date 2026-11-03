@@ -6,6 +6,7 @@ test("WCAG AA automated checks cover landing, upload, help, review, result and d
     page,
 }) => {
     await mockApi(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     for (const path of [
         "/",
         "/export",

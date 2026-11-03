@@ -5,13 +5,15 @@ test("hero demonstrates CSV to folders with no photos inside the archive", async
     page,
 }) => {
     await page.goto("/");
-    await expect(page.locator(".transformation")).toContainText(
-        "shopify-products.csv",
-    );
-    await expect(page.locator(".archive img")).toHaveCount(0);
-    await expect(page.locator(".demo-tree")).toContainText(
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(page.locator(".landing-demo")).toContainText("products.csv");
+    await expect(page.locator(".landing-demo img")).toHaveCount(0);
+    await expect(page.locator(".landing-demo")).toContainText(
         "linen-overshirt_01.jpg",
     );
+    await expect(page.locator(".landing-demo")).toContainText("README.txt");
+    await page.getByRole("button", { name: "Replay" }).click();
+    await expect(page.locator(".demo-bottom strong")).toBeVisible();
 });
 
 test("review has 10 rows and keeps technical details inside accessible disclosures", async ({
@@ -26,7 +28,9 @@ test("review has 10 rows and keeps technical details inside accessible disclosur
     await notes.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText(/27 parsed records/)).toBeVisible();
-    await expect(page.getByText(/LINEN-S, LINEN-M/)).toBeVisible();
+    await expect(
+        page.locator(".diagnostics").getByText(/LINEN-S, LINEN-M/),
+    ).toBeVisible();
     await page.keyboard.press("Space");
     await expect(page.getByText(/27 parsed records/)).not.toBeVisible();
     const scope = page.locator(".selection-explanation");
@@ -113,8 +117,9 @@ for (const width of [1440, 1920]) {
             hero: parseFloat(
                 getComputedStyle(document.querySelector("h1")!).fontSize,
             ),
-            container: document.querySelector(".hero")!.getBoundingClientRect()
-                .width,
+            container: document
+                .querySelector(".landing-demo")!
+                .getBoundingClientRect().width,
             button: document
                 .querySelector("main .button.primary")!
                 .getBoundingClientRect().height,
@@ -122,9 +127,9 @@ for (const width of [1440, 1920]) {
         expect(scale.root).toBe("16px");
         expect(scale.zoom).toBe("1");
         expect(scale.transform).toBe("none");
-        expect(scale.hero).toBeGreaterThanOrEqual(56);
-        expect(scale.hero).toBeLessThanOrEqual(64);
-        expect(scale.container).toBe(1200);
+        expect(scale.hero).toBeGreaterThanOrEqual(72);
+        expect(scale.hero).toBeLessThanOrEqual(80);
+        expect(scale.container).toBeLessThanOrEqual(890);
         expect(scale.button).toBeGreaterThanOrEqual(44);
     });
 }

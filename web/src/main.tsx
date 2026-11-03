@@ -9,26 +9,41 @@ import {
 } from "react-router-dom";
 import "@fontsource-variable/inter";
 import { Header, Footer } from "./components";
-import { Landing, Help } from "./pages";
+import { Help } from "./pages";
+import { Landing } from "./Landing";
 import { Exporter } from "./Exporter";
 import "./styles.css";
 import "./redesign.css";
+import "./landing.css";
+import "./app-system.css";
 
 export function App() {
     const location = useLocation();
-    const [finishedJob, setFinishedJob] = useState<string | null>(null);
+    const [jobProgress, setJobProgress] = useState<{
+        id: string;
+        status: "active" | "ready" | "stopped";
+    } | null>(null);
+    const currentJob =
+        location.pathname === `/exports/${jobProgress?.id}`
+            ? jobProgress
+            : null;
+    const terminal = currentJob?.status === "stopped";
     const step =
         location.pathname === "/export"
             ? 0
             : /^\/imports\/[^/]+$/.test(location.pathname)
               ? 1
               : /^\/exports\/[^/]+$/.test(location.pathname)
-                ? location.pathname === `/exports/${finishedJob}`
-                    ? 3
-                    : 2
+                ? terminal
+                    ? undefined
+                    : currentJob?.status === "ready"
+                      ? 3
+                      : 2
                 : undefined;
     useEffect(() => {
-        document.title = `${step === undefined ? (location.pathname === "/help" ? "Help" : "Your product images. Neatly packed.") : "Image exporter"} — Framepack`;
+        document.title = `${location.pathname === "/" ? "Your product images. Neatly packed." : location.pathname === "/help" ? "Help" : "Image exporter"} - Framepack`;
+    }, [location.pathname, step]);
+    useEffect(() => {
         if (location.hash)
             requestAnimationFrame(() =>
                 document
@@ -39,13 +54,17 @@ export function App() {
             window.scrollTo(0, 0);
             document.querySelector<HTMLElement>("main")?.focus();
         }
-    }, [location.pathname, location.hash, step]);
+    }, [location.pathname, location.hash]);
     return (
         <>
             <a className="skip-link" href="#main">
                 Skip to content
             </a>
-            <Header step={step} />
+            <Header
+                step={step}
+                landing={location.pathname === "/"}
+                terminal={terminal}
+            />
             <main id="main" tabIndex={-1}>
                 <Routes>
                     <Route path="/" element={<Landing />} />
@@ -61,7 +80,7 @@ export function App() {
                     <Route
                         path="/exports/:id"
                         element={
-                            <Exporter mode="job" onTerminal={setFinishedJob} />
+                            <Exporter mode="job" onTerminal={setJobProgress} />
                         }
                     />
                     <Route

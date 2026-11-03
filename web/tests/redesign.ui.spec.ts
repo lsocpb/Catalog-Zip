@@ -58,7 +58,7 @@ test("only visible product thumbnails use owned endpoints; failed images keep se
         .uncheck();
     expect(requests.filter((url) => url === first)).toHaveLength(1);
     await page.getByLabel("Search products").fill("Product 21");
-    await expect(page.getByText("1 image", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 image link", { exact: true })).toBeVisible();
     await expect(
         page.getByRole("button", { name: "Create ZIP", exact: true }),
     ).toBeEnabled();
