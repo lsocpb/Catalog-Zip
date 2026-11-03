@@ -1,28 +1,28 @@
-﻿# CatalogZip / Framepack status
+# CatalogZip / Framepack status
 
 ## Current milestone/task
 
-M5 shared visual system and application-screen alignment with the current landing. No M6, deployment or commit. Existing user changes, including `global.json` and reference screenshots, were preserved.
+M6 Oracle single-VM pilot packaging requested; implementation prepared, container and target verification pending. The operator reports `framepack.duckdns.org` points to `<vm-ip>`, the VM is aarch64, and Docker/Compose work via `sudo docker`; these reports have not been independently verified in this task. No deployment or commit performed. This task does not complete all M6 release-hardening criteria.
 
 ## Completed behavior
 
-- Shared Inter, cool canvas, ink, cobalt, surface and layer tokens now cover the application and marketing header. The common floating sticky header has a compact mobile stepper; the review action bar sticks below it with focus clearance.
-- Upload retains drop and file-picker behavior, with clearer retention copy. Review shows no-image counts, SKUs and image-link counts without implying verified downloads; selection rules and retry protections are unchanged.
-- Processing distinguishes queued, downloading, packaging and cancellation. Only actual source progress is determinate; the folder indicator respects reduced motion. Polling stage changes do not reset route focus or scroll.
-- Result groups retain protected lazy previews and Quick Look, with metadata beside images on desktop and stacked on mobile. Partial success, report contents, expiry and download state continue to follow API data. Dates use English formatting.
+- Multi-stage frontend/API Dockerfile, single-instance Compose with Caddy, persistent private root and Caddy volumes, bounded logs and restart policy. The CLI and existing limits remain unchanged.
+- Optional exact trusted proxy enables one forwarded scheme/client-IP hop before HTTPS and CSRF checks; default direct operation does not trust forwarded headers. A minimal HTTPS-only `/health` returns 204. Deployment/rollback/backup instructions and manual prerequisites are in `docs/deployment/oracle-pilot.md`; see ADR 0008.
+- Existing lifecycle tests exercise SQLite restart, queued/running recovery, session ownership and cleanup. Local Windows process smoke served built SPA and API through simulated trusted forwarding and created SQLite in the private root; it did not exercise a container or real Caddy.
 
 ## Verification commands/results
 
-- `npm run lint`, `npm run typecheck`, `npm run build`: PASS; Vite emits nonfatal upstream `use client` notices.
-- `npm test`: PASS, 53 UI tests including axe, keyboard, sticky controls, 24-image lazy loading and retry, Quick Look, partial/failure/cancellation/expiry, long names, and polling focus regression.
-- `npm run test:e2e`: PASS, 5 real local HTTPS API tests, including native ZIP download, partial result, cancellation and deletion, using controlled synthetic transports.
-- `npm run test:visual -- redesign.visual.spec.ts`: PASS, 5 real local flow captures at 390×844, 768×1024, 1366×768, 1440×900 and 1920×1080. Earlier visual runs exposed a stale single-gallery selector; it was updated for grouped results. Captures in `.artifacts/unified-ui/real/`; mocked state and sticky captures in `.artifacts/unified-ui/`.
-- `git diff --check`: PASS. Impeccable detector on changed app surfaces: no findings.
+- `dotnet test CatalogZip.slnx --no-restore`: PASS, 226 Core and 99 API tests. After extending proxy coverage, `dotnet test tests/CatalogZip.Api.Tests/CatalogZip.Api.Tests.csproj --no-restore --filter FullyQualifiedName~ProxyTests`: PASS, 3 tests including real Kestrel, trusted/untrusted scheme forwarding, forwarded IP, secure cookie and CSRF.
+- From `web`: `npm run lint`, `npm run typecheck`, `npm run build`: PASS. Build reports nonfatal upstream `use client` notices.
+- `dotnet publish src/CatalogZip.Api/CatalogZip.Api.csproj -c Release --no-restore -o .artifacts/oracle-publish`: PASS on Windows.
+- `docker compose -p catalogzip --env-file .env.example config`: PASS on Windows with `https://framepack.duckdns.org` as the app origin. Earlier `docker compose --env-file .env.example build` failed because the local Docker daemon pipe was unavailable. Start Docker and repeat, then run the runbook's container checks.
+- Local Windows smoke: compiled API with `CatalogZip__Origin=https://localhost`, `CatalogZip__TrustedProxy=127.0.0.1`, private `CatalogZip__DataRoot`, built `web/dist`, and HTTP loopback carrying `X-Forwarded-Proto: https`: PASS for SPA HTML, `/api/session`, `/health` and SQLite creation. This is not public HTTPS or a Docker test.
 
 ## Known gaps/blockers
 
-No physical device, physical screen reader, Firefox/WebKit, live Shopify CDN or sustained-load verification in this task. The 1,000-image / 500 MiB constrained-mobile memory ceiling remains unmeasured. This local prototype is not a public-beta readiness claim.
+- Image build, container persistence/restart and Caddy integration, Linux ARM64, OCI firewall and public HTTPS were not verified. Docker daemon is unavailable locally. No deployment was performed.
+- M6 CI/offline E2E packaging, independent egress/firewall review, representative runtime/RAM/disk/load measurements, backup/restore rehearsal, beta access policy, cross-browser/accessibility checks and constrained-mobile memory ceiling remain open. No public-beta readiness is claimed. Backups retain private data outside automatic cleanup.
 
 ## Next concrete action
 
-Review the desktop and mobile captures and run cross-browser and assistive-technology checks before release; M6 requires a separate task.
+Start a Docker daemon and build/smoke-test the Compose stack, then review the remaining M6 security and capacity work. Before first VM start, confirm DNS, select a beta access policy and configure OCI/host firewall, private data directory and reviewed release as documented in the runbook.

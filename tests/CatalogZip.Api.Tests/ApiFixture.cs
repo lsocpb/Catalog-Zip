@@ -27,6 +27,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
     public Action<ApiOptions>? ConfigureOptions { get; init; }
     public string? ExistingRoot { get; init; }
     public string Origin { get; init; } = "https://localhost";
+    public string? TrustedProxy { get; init; }
     public Lifecycle Lifecycle => Services.GetRequiredService<Lifecycle>();
     public PrivateFiles Files => Services.GetRequiredService<PrivateFiles>();
 
@@ -34,6 +35,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
     {
         builder.UseSetting("CatalogZip:DataRoot", ExistingRoot ?? Root);
         builder.UseSetting("CatalogZip:Origin", Origin);
+        if (TrustedProxy is not null) { builder.UseSetting("CatalogZip:TrustedProxy", TrustedProxy); }
         builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureServices(services =>
         {

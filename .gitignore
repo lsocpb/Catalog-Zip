@@ -20,3 +20,4 @@
 /.impeccable/*
 !/.impeccable/design.json
 /web/.local
+/.env

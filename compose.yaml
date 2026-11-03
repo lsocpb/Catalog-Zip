@@ -1,0 +1,50 @@
+services:
+  app:
+    image: framepack:${FRAMEPACK_VERSION:-pilot}
+    build:
+      context: .
+    environment:
+      CatalogZip__Origin: https://${FRAMEPACK_DOMAIN:?Set FRAMEPACK_DOMAIN in .env}
+      CatalogZip__DataRoot: /var/lib/framepack
+      CatalogZip__TrustedProxy: 172.29.91.2
+    volumes:
+      - /srv/framepack/data:/var/lib/framepack
+    networks:
+      - proxy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      FRAMEPACK_DOMAIN: ${FRAMEPACK_DOMAIN:?Set FRAMEPACK_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      proxy:
+        ipv4_address: 172.29.91.2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.29.91.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

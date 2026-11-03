@@ -6,6 +6,8 @@ public sealed class ApiOptions
 {
     public string Origin { get; set; } = "https://localhost:7240";
     public string DataRoot { get; set; } = ".local/catalogzip";
+    // Empty means direct HTTPS only; otherwise trust exactly this reverse proxy.
+    public string? TrustedProxy { get; set; }
     public int QueueCapacity { get; set; } = 5;
     public int ImportsPerSession { get; set; } = 5;
     public int MaxImports { get; set; } = 100;
@@ -36,6 +38,7 @@ public sealed class ApiOptions
         using var context = new ExportContext(Export);
         if (!Uri.TryCreate(Origin, UriKind.Absolute, out var uri) || uri.Scheme != "https"
             || uri.GetLeftPart(UriPartial.Authority) != Origin || string.IsNullOrWhiteSpace(DataRoot)
+            || (!string.IsNullOrEmpty(TrustedProxy) && !System.Net.IPAddress.TryParse(TrustedProxy, out _))
             || QueueCapacity < 1 || ImportsPerSession < 1 || MaxImports < ImportsPerSession || MaxSessions < 1
             || StartsPerSessionHour < 1 || StartsPerIpHour < 1 || StartsGlobalHour < 1 || MaxDownloadLeases < 1
             || PreviewImageBytes is < 1 or > 2 * 1024 * 1024 || PreviewCacheBytes < PreviewImageBytes || PreviewCacheBytes > 64 * 1024 * 1024

@@ -1,12 +1,12 @@
 # Framepack / CatalogZip
 
-Local M0–M5 prototype: Framepack is the React interface for CatalogZip's CSV image exporter. Landing, Help and the complete upload → selection → export → download flow use the anonymous-session HTTPS API. Internal project and CLI names remain CatalogZip. CSV parsing is offline; the approved redesign adds bounded, owned lazy product thumbnails and a real archive tree/gallery. This is not a public beta; public hosting is outside this implementation.
+Framepack is the React interface for CatalogZip's CSV image exporter. Landing, Help and the complete upload → selection → export → download flow use the anonymous-session HTTPS API. Internal project and CLI names remain CatalogZip. CSV parsing is offline; the approved redesign adds bounded, owned lazy product thumbnails and a real archive tree/gallery. An Oracle single-VM pilot package is described in [the deployment runbook](docs/deployment/oracle-pilot.md); release hardening and pilot verification remain incomplete.
 
 ## Framepack frontend (M5)
 
 Use Node **20.19+ in the 20.x line, or 22.12+**, and npm (verified: Node 20.19.5 / npm 10.8.2). Dependencies are pinned in one `web/package-lock.json`. Prepare HTTPS from the repository root:
 
-The pinned .NET SDK is **10.0.201**. This workspace also has a private local SDK under ignored `.artifacts/m5-redesign/dotnet/`; to use it instead of installing the matching system SDK, run the following in each PowerShell terminal before the commands below:
+The SDK version is pinned in `global.json` (currently **10.0.403**, latest patch roll-forward). If a matching private SDK is available under ignored `.artifacts/m5-redesign/dotnet/`, it can be selected in each PowerShell terminal:
 
 ```powershell
 $env:DOTNET_ROOT = Join-Path (Get-Location) '.artifacts/m5-redesign/dotnet'
@@ -244,4 +244,4 @@ Plans deliberately contain private catalogue fields and full source URLs for tra
 
 Export commands above perform live downloads and are opt-in; no acceptance test requires public networking. On restricted Windows sandboxes Schannel can fail before TLS handshake with `0x8009030E`; run the offline test suite in a normal user process to exercise its local TLS test. Do not disable certificate validation. Use fresh output names or explicitly request `--overwrite` when repeating examples.
 
-Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, reports and shared CLI/plan export orchestration. CLI owns arguments, Ctrl+C and presentation. API owns HTTP/session checks, SQLite lifecycle, private files, admission, worker and leases. React owns interaction and presentation, with no duplicate planner. Core has no CLI, ASP.NET, SQLite or frontend dependency. Tests cover controlled HTTP/time/storage, the resolver-to-socket boundary, actual TLS and CLI/API/browser flows. See [docs/STATUS.md](docs/STATUS.md) for executed checks. Work stops at M5; M6 and deployment need a separate assignment.
+Module boundaries: Core owns CSV/catalogue/planning, outbound address/connection policy, streaming downloads, reports and shared CLI/plan export orchestration. CLI owns arguments, Ctrl+C and presentation. API owns HTTP/session checks, SQLite lifecycle, private files, admission, worker and leases. React owns interaction and presentation, with no duplicate planner. Core has no CLI, ASP.NET, SQLite or frontend dependency. Tests cover controlled HTTP/time/storage, the resolver-to-socket boundary, actual TLS and CLI/API/browser flows. See [docs/STATUS.md](docs/STATUS.md) for executed checks and remaining M6 work.

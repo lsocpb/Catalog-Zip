@@ -4,6 +4,8 @@ using CatalogZip.Core.Downloads;
 using CatalogZip.Core.Export;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
 var options = builder.Configuration.GetSection("CatalogZip").Get<ApiOptions>() ?? new ApiOptions();
@@ -35,6 +37,18 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(json => j
 
 var app = builder.Build();
 await app.Services.GetRequiredService<Lifecycle>().InitializeAsync();
+if (!string.IsNullOrEmpty(options.TrustedProxy))
+{
+    var forwarded = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1,
+    };
+    forwarded.KnownProxies.Clear();
+    forwarded.KnownIPNetworks.Clear();
+    forwarded.KnownProxies.Add(IPAddress.Parse(options.TrustedProxy));
+    app.UseForwardedHeaders(forwarded);
+}
 // A failed response transport is aborted, including in Development; never render exception pages.
 app.UseExceptionHandler(handler => handler.Run(context => { context.Abort(); return Task.CompletedTask; }));
 app.Use(async (context, next) =>
@@ -79,6 +93,7 @@ app.UseStatusCodePages(async status =>
         extensions: new Dictionary<string, object?> { ["code"] = code }).ExecuteAsync(status.HttpContext);
 });
 app.MapCatalogZip();
+app.MapGet("/health", () => Results.NoContent());
 // Optional local production UI. --webroot points to the independently built web/dist.
 // API misses must remain API errors; only known client routes receive the SPA.
 if (Directory.Exists(app.Environment.WebRootPath))
