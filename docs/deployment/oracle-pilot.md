@@ -1,6 +1,6 @@
 # Oracle Cloud: single-VM pilot
 
-This is a preparation and operating guide, not evidence that a public pilot has passed acceptance. The package has one API/worker and Caddy on Ubuntu 24.04 ARM64. The CLI remains available from the source checkout, outside the runtime image. The operator reports that Docker Engine and Compose work on the aarch64 VM; the `ubuntu` account uses `sudo docker` and is not in the Docker group. Review `docs/STATUS.md` and complete its remaining security and capacity checks before inviting users or uploading real data. The app's existing 8 GiB managed budget is not a filesystem quota.
+This is a preparation and operating guide, not evidence that a public pilot has passed acceptance. The package has one API/worker and Caddy on Ubuntu 24.04 ARM64. The CLI remains available from the source checkout, outside the runtime image. The operator reports that Docker Engine and Compose work on the aarch64 VM; the `ubuntu` account uses `sudo docker` and is not in the Docker group. Review `docs/product/STATUS.md` and complete its remaining security and capacity checks before inviting users or uploading real data. The app's existing 8 GiB managed budget is not a filesystem quota.
 
 ## Manual prerequisites before first start
 

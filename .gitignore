@@ -7,17 +7,9 @@
 /.vs/
 **/TestResults/
 
-/docs/reviews/*
-!/docs/reviews/ui-consistency-fixes.md
-/.agents
 /web/node_modules/
 /web/dist/
 /web/playwright-report/
 /web/test-results/
-/.playwright-mcp/
-/docs/design/stitch
-.codex
-/.impeccable/*
-!/.impeccable/design.json
 /web/.local
 /.env

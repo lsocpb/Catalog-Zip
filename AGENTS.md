@@ -3,14 +3,14 @@
 ## Start each task
 
 - Read this file and any applicable directory-level instructions.
-- Read `docs/STATUS.md` if present, the relevant milestone in `docs/IMPLEMENTATION_PLAN.md`, and the applicable requirements in `docs/SPEC.md`.
+- Read `docs/product/STATUS.md` if present, the relevant milestone in `docs/product/IMPLEMENTATION_PLAN.md`, and the applicable requirements in `docs/product/SPEC.md`.
 - Inspect the working tree and relevant code/tests. Treat STATUS as a handoff summary to verify, not proof that code works.
 - If STATUS does not exist, create it from observed repository state. Do not invent completed work.
 - Follow the user's current task scope. The default initial assignment is M0–M1; later milestones require a task that includes them.
 
 ## Requirements and scope
 
-- `docs/SPEC.md` defines product behavior and acceptance criteria; `docs/IMPLEMENTATION_PLAN.md` defines delivery order. Current explicit user instructions take precedence; reconcile affected documentation when they change scope.
+- `docs/product/SPEC.md` defines product behavior and acceptance criteria; `docs/product/IMPLEMENTATION_PLAN.md` defines delivery order. Current explicit user instructions take precedence; reconcile affected documentation when they change scope.
 - Do not rewrite requirements to make an implementation appear correct. Report material conflicts and propose a resolution; continue independent work where possible.
 - Resolve routine reversible implementation choices without repeatedly asking permission. Document meaningful assumptions and unresolved uncertainties.
 - Complete the assigned milestone, including verification and run instructions. Do not stop at scaffolding or a plan when implementation was requested.
@@ -36,7 +36,7 @@
 
 ## Documentation maintenance
 
-- Update `docs/STATUS.md` after a meaningful task, on milestone completion, and before handing work to another agent/session. Do not update it after every file edit.
+- Update `docs/product/STATUS.md` after a meaningful task, on milestone completion, and before handing work to another agent/session. Do not update it after every file edit.
 - Keep STATUS concise, replacing stale current-state statements instead of accumulating a transcript.
 - Required STATUS sections: current milestone/task; completed behavior; verification commands/results; known gaps/blockers; next concrete action.
 - Reference relevant acceptance IDs from SPEC when useful. Distinguish planned checks from executed checks, and passing checks from partial/unverified outcomes.
@@ -44,7 +44,7 @@
 - Update README when setup/run commands or externally visible behavior change.
 - Update IMPLEMENTATION_PLAN only when execution order, task breakdown or milestone criteria actually change; routine progress belongs in STATUS.
 - Update SPEC only for an explicitly requested requirement change or an agreed clarification. Do not edit it automatically after every implementation task.
-- Record substantial architectural decisions in `docs/decisions/NNNN-short-title.md`: context, decision and consequences. Create the directory when the first real decision needs recording; do not document trivial choices.
+- Record substantial architectural decisions in `docs/architecture/decisions/NNNN-short-title.md`: context, decision and consequences. Create the directory when the first real decision needs recording; do not document trivial choices.
 - Update this AGENTS file only for durable workflow conventions or recurring mistakes, not temporary task status. Do not add unrelated restrictions or approval requirements.
 
 ## Private data and artifacts
